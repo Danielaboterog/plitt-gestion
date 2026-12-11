@@ -52,7 +52,7 @@
           </div>
           <div class="kpi"><span class="kpi-et">Ventas del mes</span><span class="kpi-num">${U.pesos(total)}</span><span class="kpi-pie">${meta ? `Meta ${U.pesos(meta)} · ${Math.round(total / meta * 100)}%` : ''}</span></div>
           <a class="kpi kpi-link" href="#ventas"><span class="kpi-et">Pagos por verificar</span><span class="kpi-num">${d.pendientes.length}</span><span class="kpi-pie">${d.pendientes.length ? U.pesos(d.pendientes.reduce((t, v) => t + v.total, 0)) + ' en transferencias' : 'Todo al día'}</span></a>
-          <a class="kpi kpi-link" href="#inventario"><span class="kpi-et">Stock bajo</span><span class="kpi-num">${bajos.length}</span><span class="kpi-pie">${bajos.length ? 'productos por debajo del mínimo' : 'Sin alertas'}</span></a>
+          <a class="kpi kpi-link" href="#inventario"><span class="kpi-et">Stock bajo</span><span class="kpi-num">${bajos.length}</span><span class="kpi-pie">${bajos.length ? 'productos o insumos bajo el mínimo' : 'Sin alertas'}</span></a>
         </section>
 
         <div class="dos-col">

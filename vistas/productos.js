@@ -1,8 +1,9 @@
-// Productos y costos. Todos ven PVP y stock; solo Admin ve y cambia costos y márgenes.
+// Productos e insumos. Todos ven el catálogo y el stock; solo Admin crea, edita y ve costos y márgenes.
 // Cada cambio de costo o PVP queda como una fila nueva (historial).
 (function () {
   const V = (window.Vistas = window.Vistas || {});
-  const st = { costos: null, error: null, editar: null, buscar: '', historial: null };
+  const st = { costos: null, error: null, editar: null, nuevo: false, buscar: '', historial: null, pestana: 'producto' };
+  const IVA_LINEA = { bienestar: 19, alimentos: 0 };
 
   async function cargar() {
     const S = window.Store;
@@ -14,68 +15,126 @@
     window.App.render();
   }
 
+  const numero = (v) => { const n = parseInt(String(v ?? '').replace(/\D/g, ''), 10); return Number.isNaN(n) ? null : n; };
+  // Código automático si no se escribe uno: letras del nombre + número corto.
+  const skuAuto = (tipo, nombre) => (tipo === 'insumo' ? 'INS-' : '') + nombre.normalize('NFD').replace(/[^A-Za-z ]/g, '').trim().split(/\s+/).map((w) => w.slice(0, 3)).join('-').toUpperCase().slice(0, 12) + '-' + Date.now().toString(36).slice(-3).toUpperCase();
+
   V.productos = {
-    titulo: 'Productos y costos',
+    titulo: 'Productos e insumos',
     roles: ['admin', 'operaciones', 'lectura'],
     cargar,
     html() {
       const { U } = window.App; const S = window.Store; const admin = S.rol === 'admin';
       if (admin && st.error) return U.sinDatos('No se pudieron cargar los costos: ' + U.esc(st.error));
       if (admin && !st.costos) return U.cargando;
+      const insumos = st.pestana === 'insumo';
       const costo = (id) => (st.costos || []).find((c) => c.producto_id === id);
       const q = st.buscar.trim().toLowerCase();
-      const prods = S.cache.productos.filter((p) => !q || (p.nombre + ' ' + p.presentacion + ' ' + p.sku).toLowerCase().includes(q));
-      const sinVerificar = admin ? (st.costos || []).filter((c) => !c.verificado).length : 0;
+      const lista = S.cache.productos.filter((p) => (p.tipo || 'producto') === st.pestana && (!q || (p.nombre + ' ' + p.presentacion + ' ' + p.sku).toLowerCase().includes(q)));
+      const sinVerificar = admin && !insumos ? (st.costos || []).filter((c) => !c.verificado && U.producto(c.producto_id)?.tipo !== 'insumo').length : 0;
+      const nInsumos = S.cache.productos.filter((p) => p.tipo === 'insumo').length;
       return `
+        <div class="barra">
+          <div class="pildoras">${U.pildora('pestana', 'producto', st.pestana, 'Productos')}${U.pildora('pestana', 'insumo', st.pestana, `Insumos · ${nInsumos}`)}</div>
+          ${admin && !st.nuevo && !st.editar ? `<button type="button" class="btn btn-secundario" data-accion="nuevo">+ Nuevo ${insumos ? 'insumo' : 'producto'}</button>` : ''}
+        </div>
         ${admin && sinVerificar ? `<div class="aviso-suave">${sinVerificar} costos marcados «por verificar». Al confirmarlos, edítalos y marca «Costo verificado».</div>` : ''}
+        ${st.nuevo ? formNuevo() : ''}
         ${st.editar ? formEditar(st.editar, costo(st.editar)) : ''}
-        <label class="buscar"><span class="sr">Buscar producto</span><input type="search" placeholder="Buscar producto" value="${U.esc(st.buscar)}" data-foco="buscar-prod"></label>
-        <div class="tabla-caja"><table class="t">
+        <label class="buscar"><span class="sr">Buscar</span><input type="search" placeholder="Buscar ${insumos ? 'insumo' : 'producto'}" value="${U.esc(st.buscar)}" data-foco="buscar-prod"></label>
+        ${lista.length ? `<div class="tabla-caja"><table class="t">
           <thead><tr>
-            <th scope="col" style="width:${admin ? 30 : 46}%">Producto</th>
-            <th scope="col" class="num" style="width:12%">PVP</th>
-            ${admin ? '<th scope="col" class="num" style="width:12%">Costo</th><th scope="col" class="num" style="width:11%">Margen</th>' : ''}
-            <th scope="col" class="num" style="width:9%">IVA</th>
-            <th scope="col" class="num" style="width:${admin ? 12 : 18}%">Stock total</th>
-            ${admin ? '<th scope="col" style="width:8%"><span class="sr">Editar</span></th>' : ''}
+            <th scope="col" style="width:${insumos ? (admin ? 52 : 70) : (admin ? 30 : 46)}%">${insumos ? 'Insumo' : 'Producto'}</th>
+            ${insumos ? '' : '<th scope="col" class="num" style="width:12%">PVP</th>'}
+            ${admin ? `<th scope="col" class="num" style="width:${insumos ? 18 : 12}%">Costo</th>` : ''}
+            ${admin && !insumos ? '<th scope="col" class="num" style="width:11%">Margen</th>' : ''}
+            ${insumos ? '' : '<th scope="col" class="num" style="width:9%">IVA</th>'}
+            <th scope="col" class="num" style="width:${admin ? (insumos ? 18 : 12) : (insumos ? 30 : 18)}%">Stock total</th>
+            ${admin ? `<th scope="col" style="width:${insumos ? 12 : 8}%"><span class="sr">Editar</span></th>` : ''}
           </tr></thead>
-          <tbody>${prods.map((p) => { const c = costo(p.id); const m = c ? Number(c.margen_pct) : null; return `<tr>
-            <th scope="row"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub bloque-sub">${U.esc(p.sku)}${admin && c && !c.verificado ? ' · <span class="marca">por verificar</span>' : ''}</span></th>
-            <td class="num">${U.pesos(p.pvp)}</td>
-            ${admin ? `<td class="num">${c ? U.pesos(c.costo_unitario) : '—'}</td><td class="num"><span class="${m !== null && m < 30 ? 'margen-bajo' : ''}">${m !== null ? m.toLocaleString('es-CO') + '%' : '—'}</span></td>` : ''}
-            <td class="num">${Number(p.tasa_iva)}%</td>
+          <tbody>${lista.map((p) => { const c = costo(p.id); const m = c && c.margen_pct !== null ? Number(c.margen_pct) : null; return `<tr>
+            <th scope="row"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub bloque-sub">${U.esc(p.sku)}${p.solo_tienda ? ' · <span class="marca-tienda">solo Tienda</span>' : ''}${admin && c && !c.verificado ? ' · <span class="marca">por verificar</span>' : ''}</span></th>
+            ${insumos ? '' : `<td class="num">${U.pesos(p.pvp)}</td>`}
+            ${admin ? `<td class="num">${c ? U.pesos(c.costo_unitario) : '—'}</td>` : ''}
+            ${admin && !insumos ? `<td class="num"><span class="${m !== null && m < 30 ? 'margen-bajo' : ''}">${m !== null ? m.toLocaleString('es-CO') + '%' : '—'}</span></td>` : ''}
+            ${insumos ? '' : `<td class="num">${Number(p.tasa_iva)}%</td>`}
             <td class="num">${S.stockTotal(p.id)}</td>
             ${admin ? `<td><button type="button" class="btn-texto" data-editar="${p.id}" aria-label="Editar ${U.esc(p.nombre)} ${U.esc(p.presentacion)}">Editar</button></td>` : ''}
           </tr>`; }).join('')}</tbody>
-        </table></div>
-        <p class="pie-nota">Margen = (PVP − costo) / PVP. No descuenta comisión de pasarela ni la reserva de IVA. Stock total = suma de todos los lugares. Los mínimos de cada lugar se editan en «Inventario».</p>`;
+        </table></div>` : U.sinDatos(insumos ? 'Todavía no hay insumos. Crea el primero con «+ Nuevo insumo» (empaques, etiquetas, envases…).' : 'No hay productos con ese nombre.')}
+        <p class="pie-nota">${insumos ? 'Los insumos tienen inventario y mínimos como los productos, pero no se venden. Cuando se usan o se entregan a un proveedor, regístralo en Inventario › Salida.' : 'Margen = (PVP − costo) / PVP. No descuenta comisión de pasarela ni la reserva de IVA.'} Stock total = suma de todos los lugares.</p>`;
     },
     input(el) { if (el.dataset.foco === 'buscar-prod') st.buscar = el.value; else return false; },
+    change(el) {
+      // Al elegir la línea se propone el IVA (se puede cambiar).
+      if (el.name === 'linea') { const iva = el.form.querySelector('[name=tasa_iva]'); if (iva) iva.value = IVA_LINEA[el.value]; }
+      return false;
+    },
     async click(d) {
-      if (d.editar) { st.editar = d.editar; st.historial = null; cargarHistorial(d.editar); window.scrollTo(0, 0); }
-      else if (d.accion === 'cerrar') st.editar = null;
+      if (d.pestana) { st.pestana = d.pestana; st.nuevo = false; st.editar = null; }
+      else if (d.accion === 'nuevo') { st.nuevo = true; st.editar = null; window.scrollTo(0, 0); }
+      else if (d.editar) { st.editar = d.editar; st.nuevo = false; st.historial = null; cargarHistorial(d.editar); window.scrollTo(0, 0); }
+      else if (d.accion === 'cerrar') { st.editar = null; st.nuevo = false; }
       else return false;
     },
     async submit(nombre, f) {
       const S = window.Store; const { toast, U } = window.App;
+      if (nombre === 'nuevo') return crear(f);
       const p = U.producto(st.editar); const c = (st.costos || []).find((x) => x.producto_id === st.editar);
-      const pvp = parseInt(String(f.get('pvp')).replace(/\D/g, ''), 10);
-      const costo = parseInt(String(f.get('costo')).replace(/\D/g, ''), 10);
+      const insumo = p.tipo === 'insumo';
+      const pvp = insumo ? null : numero(f.get('pvp'));
+      const costo = numero(f.get('costo'));
       const verificado = f.get('verificado') === 'on';
       const nota = f.get('nota') || null;
-      if (!pvp || Number.isNaN(costo)) throw new Error('Revisa el PVP y el costo.');
-      if (pvp % 1000 !== 900 && !confirm('La regla de PLITT es que los precios terminen en 900. ¿Guardar de todas formas?')) return;
-      const cambioPrecio = !c || c.costo_unitario !== costo || c.pvp !== pvp || c.verificado !== verificado || (c.nota || null) !== nota;
+      const cambios = { nombre: f.get('nombre').trim() || p.nombre, presentacion: f.get('presentacion').trim() };
+      if (!insumo) { cambios.pvp = pvp; cambios.solo_tienda = f.get('solo_tienda') === 'on'; }
+      if (!insumo && !pvp) throw new Error('Revisa el PVP.');
+      if (costo === null && c) throw new Error('Revisa el costo.');
+      if (!insumo && pvp % 1000 !== 900 && !confirm('La regla de PLITT es que los precios terminen en 900. ¿Guardar de todas formas?')) return;
+      const cambioCosto = costo !== null && (!c || c.costo_unitario !== costo || c.pvp !== pvp || c.verificado !== verificado || (c.nota || null) !== nota);
       await S.enLinea((sb) => Promise.all([
-        sb.from('productos').update({ pvp }).eq('id', p.id),
-        cambioPrecio ? sb.from('costos_producto').insert({ producto_id: p.id, costo_unitario: costo, pvp, verificado, nota, fuente: 'App PLITT' }) : null
+        sb.from('productos').update(cambios).eq('id', p.id),
+        cambioCosto ? sb.from('costos_producto').insert({ producto_id: p.id, costo_unitario: costo, pvp, verificado, nota, fuente: 'App PLITT' }) : null
       ]));
-      if (S.demo) { const cc = S.cache; Object.assign(cc.productos.find((x) => x.id === p.id), { pvp }); S.cache = cc; if (c) Object.assign(c, { costo_unitario: costo, pvp, verificado, nota, margen_pct: Math.round((pvp - costo) / pvp * 1000) / 10 }); }
+      if (S.demo) {
+        const cc = S.cache; Object.assign(cc.productos.find((x) => x.id === p.id), cambios); S.cache = cc;
+        if (c && costo !== null) Object.assign(c, { costo_unitario: costo, pvp, verificado, nota, margen_pct: pvp ? Math.round((pvp - costo) / pvp * 1000) / 10 : null });
+      }
       st.editar = null;
-      toast('Producto actualizado');
+      toast(insumo ? 'Insumo actualizado' : 'Producto actualizado');
       if (!S.demo) await cargar();
     }
   };
+
+  async function crear(f) {
+    const S = window.Store; const { toast, U } = window.App;
+    const insumo = st.pestana === 'insumo';
+    const nombre = f.get('nombre').trim(); const presentacion = f.get('presentacion').trim();
+    if (!nombre) throw new Error('Escribe el nombre.');
+    const pvp = insumo ? null : numero(f.get('pvp'));
+    if (!insumo && !pvp) throw new Error('Escribe el precio de venta (PVP).');
+    if (!insumo && pvp % 1000 !== 900 && !confirm('La regla de PLITT es que los precios terminen en 900. ¿Crear de todas formas?')) return;
+    const costo = numero(f.get('costo'));
+    const sku = (f.get('sku') || '').trim().toUpperCase() || skuAuto(insumo ? 'insumo' : 'producto', nombre);
+    const fila = {
+      id: S.uuid(), sku, nombre, presentacion, tipo: insumo ? 'insumo' : 'producto',
+      linea: insumo ? 'insumo' : f.get('linea'), tasa_iva: insumo ? 19 : Number(f.get('tasa_iva')), pvp,
+      solo_tienda: !insumo && f.get('solo_tienda') === 'on'
+    };
+    if (S.cache.productos.some((p) => p.sku === sku)) throw new Error(`Ya existe un artículo con el código ${sku}.`);
+    await S.enLinea(async (sb) => {
+      const r = await sb.from('productos').insert(fila);
+      if (r.error || costo === null) return r;
+      return sb.from('costos_producto').insert({ producto_id: fila.id, costo_unitario: costo, pvp, verificado: false, nota: 'Creado en la app', fuente: 'App PLITT' });
+    });
+    if (S.demo) {
+      const cc = S.cache; cc.productos.push(fila); cc.productos.sort((a, b) => a.nombre.localeCompare(b.nombre)); S.cache = cc;
+      if (costo !== null) st.costos.push({ producto_id: fila.id, costo_unitario: costo, pvp, verificado: false, margen_pct: pvp ? Math.round((pvp - costo) / pvp * 1000) / 10 : null });
+    }
+    st.nuevo = false;
+    toast(`${insumo ? 'Insumo' : 'Producto'} «${nombre}» creado. Su stock empieza en 0: regístralo en Inventario.`);
+    if (!S.demo) await cargar();
+  }
 
   async function cargarHistorial(id) {
     const S = window.Store;
@@ -84,17 +143,46 @@
     st.historial = data || []; window.App.render();
   }
 
-  function formEditar(id, c) {
-    const { U } = window.App; const p = U.producto(id);
-    return `<form class="tarjeta-form" data-form="producto">
-      <h2>${U.esc(p.nombre)} ${U.esc(p.presentacion)}</h2>
+  function formNuevo() {
+    const insumo = st.pestana === 'insumo';
+    return `<form class="tarjeta-form" data-form="nuevo">
+      <h2>Nuevo ${insumo ? 'insumo' : 'producto'}</h2>
       <div class="dos">
-        <label class="campo">PVP<input type="text" inputmode="numeric" name="pvp" value="${p.pvp}" required></label>
-        <label class="campo">Costo unitario<input type="text" inputmode="numeric" name="costo" value="${c?.costo_unitario ?? ''}" required></label>
+        <label class="campo">Nombre<input type="text" name="nombre" required autocomplete="off" placeholder="${insumo ? 'Ej.: Etiqueta roll-on' : 'Ej.: Galletas de avena'}"></label>
+        <label class="campo">${insumo ? 'Descripción o medida' : 'Presentación'}<input type="text" name="presentacion" autocomplete="off" placeholder="${insumo ? 'Ej.: 5 ml, caja x 100' : 'Ej.: 250 g'}"></label>
       </div>
-      <label class="campo">Nota<input type="text" name="nota" value="${U.esc(c?.nota || '')}" autocomplete="off"></label>
+      ${insumo ? '' : `<div class="dos">
+        <label class="campo">Línea<select name="linea"><option value="bienestar">Bienestar</option><option value="alimentos">Alimentos</option></select></label>
+        <label class="campo">IVA<select name="tasa_iva"><option value="19">19%</option><option value="5">5%</option><option value="0">0% / exento</option></select></label>
+      </div>
+      <p class="ayuda">Confirma el IVA con el contador si no estás seguro: afecta la reserva de IVA.</p>`}
+      <div class="dos">
+        ${insumo ? '' : '<label class="campo">PVP<input type="text" inputmode="numeric" name="pvp" required placeholder="Ej.: 19900"></label>'}
+        <label class="campo">Costo unitario (opcional)<input type="text" inputmode="numeric" name="costo" placeholder="Si no lo sabes, déjalo vacío"></label>
+        ${insumo ? '<label class="campo">Código (opcional)<input type="text" name="sku" autocomplete="off" placeholder="Se crea solo"></label>' : ''}
+      </div>
+      ${insumo ? '' : `<label class="campo">Código (opcional)<input type="text" name="sku" autocomplete="off" placeholder="Se crea solo si lo dejas vacío"></label>
+      <label class="check"><input type="checkbox" name="solo_tienda"> Solo se vende en la Tienda Restaurante</label>`}
+      <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cerrar">Cancelar</button><button type="submit" class="btn btn-primario">Crear</button></div>
+    </form>`;
+  }
+
+  function formEditar(id, c) {
+    const { U } = window.App; const p = U.producto(id); const insumo = p.tipo === 'insumo';
+    return `<form class="tarjeta-form" data-form="editar">
+      <h2>Editar ${U.esc(p.sku)}</h2>
+      <div class="dos">
+        <label class="campo">Nombre<input type="text" name="nombre" value="${U.esc(p.nombre)}" required autocomplete="off"></label>
+        <label class="campo">${insumo ? 'Descripción o medida' : 'Presentación'}<input type="text" name="presentacion" value="${U.esc(p.presentacion)}" autocomplete="off"></label>
+      </div>
+      <div class="dos">
+        ${insumo ? '' : `<label class="campo">PVP<input type="text" inputmode="numeric" name="pvp" value="${p.pvp}" required></label>`}
+        <label class="campo">Costo unitario<input type="text" inputmode="numeric" name="costo" value="${c?.costo_unitario ?? ''}"${c ? ' required' : ''}></label>
+      </div>
+      <label class="campo">Nota del costo<input type="text" name="nota" value="${U.esc(c?.nota || '')}" autocomplete="off"></label>
       <label class="check"><input type="checkbox" name="verificado"${c?.verificado ? ' checked' : ''}> Costo verificado</label>
-      ${st.historial?.length ? `<details class="historial"><summary>Historial de precios (${st.historial.length})</summary><ul>${st.historial.map((h) => `<li>${U.fecha(h.creado_en, false)} · costo ${U.pesos(h.costo_unitario)} · PVP ${U.pesos(h.pvp)}${h.verificado ? ' · verificado' : ''}${h.nota ? ' · ' + U.esc(h.nota) : ''}</li>`).join('')}</ul></details>` : ''}
+      ${insumo ? '' : `<label class="check"><input type="checkbox" name="solo_tienda"${p.solo_tienda ? ' checked' : ''}> Solo se vende en la Tienda Restaurante</label>`}
+      ${st.historial?.length ? `<details class="historial"><summary>Historial de costos (${st.historial.length})</summary><ul>${st.historial.map((h) => `<li>${U.fecha(h.creado_en, false)} · costo ${U.pesos(h.costo_unitario)}${h.pvp ? ' · PVP ' + U.pesos(h.pvp) : ''}${h.verificado ? ' · verificado' : ''}${h.nota ? ' · ' + U.esc(h.nota) : ''}</li>`).join('')}</ul></details>` : ''}
       <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cerrar">Cancelar</button><button type="submit" class="btn btn-primario">Guardar</button></div>
     </form>`;
   }

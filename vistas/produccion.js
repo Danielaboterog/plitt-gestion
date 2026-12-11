@@ -30,7 +30,7 @@
   function lineaProducto(i, item) {
     const { U } = window.App; const S = window.Store;
     return `<div class="linea-op">
-      <label class="campo"><span class="sr">Producto ${i + 1}</span><select name="prod_${i}"><option value="">— Producto —</option>${S.cache.productos.map((p) => `<option value="${p.id}"${item?.producto_id === p.id ? ' selected' : ''}>${U.esc(p.nombre)} ${U.esc(p.presentacion)}</option>`).join('')}</select></label>
+      <label class="campo"><span class="sr">Producto ${i + 1}</span><select name="prod_${i}"><option value="">— Producto —</option>${S.cache.productos.filter((p) => p.tipo !== 'insumo').map((p) => `<option value="${p.id}"${item?.producto_id === p.id ? ' selected' : ''}>${U.esc(p.nombre)} ${U.esc(p.presentacion)}</option>`).join('')}</select></label>
       <label class="campo"><span class="sr">Cantidad ${i + 1}</span><input type="number" name="cant_${i}" min="0" step="1" placeholder="Cantidad" value="${item?.cantidad ?? ''}"></label>
     </div>`;
   }
