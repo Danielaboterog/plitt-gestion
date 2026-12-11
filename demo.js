@@ -7,14 +7,14 @@
     ['CAL-1', 'Calma (inhalador)', '1 ml', 11900, 4757], ['MIE-500', 'Miel de abejas', '500 g', 29900, 15807],
     ['CAF-G-400', 'Café en grano', '400 g', 34900, 19768]
   ].map(([sku, nombre, presentacion, pvp, costo], i) => ({ id: 'p' + i, sku, nombre, presentacion, pvp, costo, stock_minimo: 5, linea: sku.startsWith('MIE') || sku.startsWith('CAF') ? 'alimentos' : 'bienestar', tasa_iva: sku.startsWith('MIE') ? 0 : sku.startsWith('CAF') ? 5 : 19 }));
-  const bodegas = [{ id: 'b1', nombre: 'Bodega El Carmelo' }, { id: 'b2', nombre: 'Bodega 155A' }];
+  const bodegas = [{ id: 'b1', nombre: 'Bodega El Carmelo' }, { id: 'b2', nombre: 'Bodega 155A' }, { id: 'b3', nombre: 'Tienda Restaurante' }];
   const hace = (d) => new Date(Date.now() - d * 3600e3).toISOString();
   const p = (i) => productos[i].id;
 
   window.PLITT_DEMO = {
     cache() {
       const stock = [];
-      productos.forEach((pr, i) => bodegas.forEach((b, j) => stock.push({ producto_id: pr.id, bodega_id: b.id, stock: j === 0 ? [2, 12, 9, 14, 6, 8, 3, 20, 11][i] : 10 })));
+      productos.forEach((pr, i) => bodegas.forEach((b, j) => stock.push({ producto_id: pr.id, bodega_id: b.id, stock: j === 0 ? [2, 12, 9, 14, 6, 8, 3, 20, 11][i] : j === 1 ? 10 : 4 })));
       return { perfil: { nombre: 'Demostración', rol: 'admin', activo: true, email: 'demo' }, productos, bodegas, stock, guardado: new Date().toISOString() };
     },
     consulta(nombre) {

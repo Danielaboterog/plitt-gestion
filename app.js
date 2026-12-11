@@ -11,7 +11,7 @@
     producto: (id) => S.cache.productos.find((p) => p.id === id),
     nombreProd: (id) => { const p = U.producto(id); return p ? `${p.nombre} ${p.presentacion}` : 'Producto'; },
     bodega: (id) => S.cache.bodegas.find((b) => b.id === id)?.nombre ?? '—',
-    CANAL: { shopify: 'Shopify', restaurante: 'Restaurante', whatsapp: 'WhatsApp' },
+    CANAL: { shopify: 'Shopify', restaurante: 'Tienda Restaurante', whatsapp: 'WhatsApp' },
     PAGO: { efectivo: 'Efectivo', transferencia: 'Transferencia', pasarela: 'Pasarela web' },
     CUENTA: { plitt: 'cuenta PLITT', martin: 'cuenta Martín' },
     ROLES: { admin: 'Admin', operaciones: 'Operaciones', ventas: 'Ventas', lectura: 'Solo lectura' },

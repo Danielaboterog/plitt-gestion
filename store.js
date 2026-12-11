@@ -79,7 +79,7 @@
       const [perfil, productos, bodegas, stock] = await Promise.all([
         this.sb.from('perfiles').select('nombre, rol, activo, email').eq('id', s.user.id).maybeSingle(),
         this.sb.from('productos').select('id, sku, nombre, presentacion, linea, tasa_iva, pvp, stock_minimo, shopify_variant_id').eq('activo', true).order('nombre').order('presentacion'),
-        this.sb.from('bodegas').select('id, nombre').eq('activa', true).order('nombre'),
+        this.sb.from('bodegas').select('id, nombre, orden').eq('activa', true).order('orden').order('nombre'),
         this.sb.from('stock_actual').select('producto_id, bodega_id, stock')
       ]);
       const err = perfil.error || productos.error || bodegas.error || stock.error;
