@@ -1,12 +1,16 @@
-// Registrar venta (restaurante o WhatsApp). Funciona sin conexión.
+// Registrar venta (Tienda Restaurante o WhatsApp). Funciona sin conexión.
 (function () {
   const V = (window.Vistas = window.Vistas || {});
   const nueva = (canal = 'restaurante') => ({ canal, forma_pago: 'efectivo', cuenta: null, cliente: '', cant: {}, buscar: '' });
   let v = nueva();
+  // Desde dónde sale normalmente cada canal (se puede cambiar en la pantalla).
+  const BODEGA_CANAL = { restaurante: 'Tienda Restaurante', whatsapp: '155A' };
+  const bodegaDe = (canal) => window.Store.cache.bodegas.find((b) => b.nombre.includes(BODEGA_CANAL[canal]))?.id;
 
   V.venta = {
     titulo: 'Registrar venta',
     roles: ['admin', 'ventas'],
+    cargar() { const { ui } = window.App; ui.bodega = bodegaDe(v.canal) || ui.bodega; window.App.render(); },
     html() {
       const { U, selectorBodega, ui } = window.App; const S = window.Store;
       const q = v.buscar.trim().toLowerCase();
@@ -16,7 +20,7 @@
       const unidades = elegidos.reduce((t, p) => t + v.cant[p.id], 0);
       return `
         <div class="venta">
-          <section class="bloque"><h2>Canal</h2><div class="opciones">${U.opcion('canal', 'restaurante', v.canal, 'Restaurante')}${U.opcion('canal', 'whatsapp', v.canal, 'WhatsApp')}</div></section>
+          <section class="bloque"><h2>Canal</h2><div class="opciones">${U.opcion('canal', 'restaurante', v.canal, 'Tienda Restaurante')}${U.opcion('canal', 'whatsapp', v.canal, 'WhatsApp')}</div></section>
           <section class="bloque"><h2>Sale de</h2>${selectorBodega()}</section>
           <section class="bloque">
             <h2>Productos</h2>
@@ -24,7 +28,7 @@
             <div class="lista">${prods.map((p) => {
               const n = v.cant[p.id] || 0; const stock = S.stockDe(p.id, ui.bodega);
               return `<div class="fila${n ? ' con-cant' : ''}">
-                <div class="fila-txt"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub">${U.pesos(p.pvp)} · ${stock} en bodega${n > stock ? ' · <strong>no alcanza</strong>' : ''}</span></div>
+                <div class="fila-txt"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub">${U.pesos(p.pvp)} · ${stock} disponibles${n > stock ? ' · <strong>no alcanza</strong>' : ''}</span></div>
                 <button type="button" class="redondo borde" data-menos="${p.id}" aria-label="Quitar uno de ${U.esc(p.nombre)}"${n ? '' : ' disabled'}>−</button>
                 <span class="cant" aria-label="Cantidad">${n}</span>
                 <button type="button" class="redondo lleno" data-mas="${p.id}" aria-label="Agregar uno de ${U.esc(p.nombre)}">+</button>
@@ -48,16 +52,11 @@
     },
     click(d) {
       const S = window.Store; const { U, ui, toast } = window.App;
-      // WhatsApp normalmente despacha desde 155A y cobra a la cuenta de Martín (se puede cambiar).
+      // WhatsApp normalmente cobra a la cuenta de Martín (se puede cambiar).
       if (d.canal) {
-        if (d.canal === v.canal) return;
-        if (d.canal === 'whatsapp') {
-          v.bodegaPrevia = ui.bodega;
-          const b155 = S.cache.bodegas.find((b) => b.nombre.includes('155A'));
-          if (b155) ui.bodega = b155.id;
-          if (v.forma_pago === 'transferencia' && !v.cuenta) v.cuenta = 'martin';
-        } else if (v.bodegaPrevia) { ui.bodega = v.bodegaPrevia; v.bodegaPrevia = null; }
         v.canal = d.canal;
+        ui.bodega = bodegaDe(d.canal) || ui.bodega;
+        if (d.canal === 'whatsapp' && v.forma_pago === 'transferencia' && !v.cuenta) v.cuenta = 'martin';
       }
       else if (d.pago) { v.forma_pago = d.pago; if (d.pago !== 'transferencia') v.cuenta = null; else if (v.canal === 'whatsapp' && !v.cuenta) v.cuenta = 'martin'; }
       else if (d.cuenta) v.cuenta = d.cuenta;
@@ -68,7 +67,7 @@
         const total = items.reduce((s, i) => s + i.cantidad * i.precio_unitario, 0);
         S.guardarVenta({ canal: v.canal, forma_pago: v.forma_pago, cuenta_destino: v.cuenta, bodega_id: ui.bodega, cliente: v.cliente.trim(), items });
         toast(`Venta de ${U.pesos(total)} guardada${S.online && !S.demo ? '' : ' en el dispositivo'}`);
-        v = { ...nueva(v.canal), bodegaPrevia: v.bodegaPrevia };
+        v = nueva(v.canal);
       } else return false;
     }
   };
