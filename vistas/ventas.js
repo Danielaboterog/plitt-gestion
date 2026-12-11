@@ -7,7 +7,7 @@
   async function cargar() {
     const S = window.Store;
     try {
-      st.lista = await S.consulta('ventas', (sb) => sb.from('ventas').select('id, canal, forma_pago, estado_pago, total, cliente, hecha_en, bodega_id, venta_items(producto_id, cantidad, precio_unitario)').order('hecha_en', { ascending: false }).limit(200));
+      st.lista = await S.consulta('ventas', (sb) => sb.from('ventas').select('id, canal, forma_pago, cuenta_destino, estado_pago, total, cliente, hecha_en, bodega_id, venta_items(producto_id, cantidad, precio_unitario)').order('hecha_en', { ascending: false }).limit(200));
       st.error = null;
       if (st.filtro === 'por_verificar' && !(st.lista || []).some((x) => x.estado_pago === 'por_verificar')) st.filtro = 'todas';
     } catch (e) { st.error = window.App.U.errorMsg(e); }
@@ -36,7 +36,7 @@
           const [et, cls] = ESTADO[x.estado_pago]; const abierta = st.abierta === x.id;
           return `<div class="venta-fila${abierta ? ' abierta' : ''}">
             <button type="button" class="venta-cab" data-abrir="${x.id}" aria-expanded="${abierta}">
-              <span class="fila-txt"><span class="nombre">${U.CANAL[x.canal]} · ${U.PAGO[x.forma_pago]}</span><span class="sub">${U.fecha(x.hecha_en)}${x.cliente ? ' · ' + U.esc(x.cliente) : ''}${x.local ? ' · sin subir' : ''}</span></span>
+              <span class="fila-txt"><span class="nombre">${U.CANAL[x.canal]} · ${U.PAGO[x.forma_pago]}${x.cuenta_destino ? " a " + U.CUENTA[x.cuenta_destino] : ""}</span><span class="sub">${U.fecha(x.hecha_en)}${x.cliente ? ' · ' + U.esc(x.cliente) : ''}${x.local ? ' · sin subir' : ''}</span></span>
               <strong class="monto">${U.pesos(x.total)}</strong>
               <span class="estado ${cls}">${et}</span>
             </button>

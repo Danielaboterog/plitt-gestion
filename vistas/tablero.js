@@ -12,10 +12,10 @@
         const mes = new Date();
         const mesIso = `${mes.getFullYear()}-${String(mes.getMonth() + 1).padStart(2, '0')}-01`;
         const [ventasMes, tope, meta, pendientes, ops] = await Promise.all([
-          S.consulta('ventasMes', (sb) => sb.from('ventas_por_mes').select('canal, forma_pago, total, num_ventas').eq('mes', mesIso)),
+          S.consulta('ventasMes', (sb) => sb.from('ventas_por_mes').select('canal, forma_pago, cuenta_destino, total, num_ventas').eq('mes', mesIso)),
           S.consulta('tope', (sb) => sb.from('tope_iva').select('*').eq('anio', mes.getFullYear())),
           S.consulta('meta', (sb) => sb.from('parametros').select('clave, valor').eq('clave', 'meta_ventas_mes')),
-          S.consulta('ventas', (sb) => sb.from('ventas').select('id, canal, forma_pago, estado_pago, total, cliente, hecha_en, bodega_id, venta_items(producto_id, cantidad, precio_unitario)').order('hecha_en', { ascending: false }).limit(200)),
+          S.consulta('ventas', (sb) => sb.from('ventas').select('id, canal, forma_pago, cuenta_destino, estado_pago, total, cliente, hecha_en, bodega_id, venta_items(producto_id, cantidad, precio_unitario)').order('hecha_en', { ascending: false }).limit(200)),
           S.consulta('ops', (sb) => sb.from('ordenes_produccion').select('*, op_items(*)').order('creado_en', { ascending: false }))
         ]);
         st.datos = { ventasMes: ventasMes || [], tope: tope?.[0], meta: meta?.[0]?.valor, pendientes: (pendientes || []).filter((v) => v.estado_pago === 'por_verificar'), ops: (ops || []).filter((o) => !['recibida', 'cancelada'].includes(o.estado)) };
@@ -29,8 +29,8 @@
       if (!st.datos) return U.cargando;
       const d = st.datos;
       const total = d.ventasMes.reduce((t, r) => t + Number(r.total), 0);
-      const porCanal = { shopify: 0, restaurante: 0, whatsapp: 0 }; const porPago = { efectivo: 0, transferencia: 0, pasarela: 0 };
-      d.ventasMes.forEach((r) => { porCanal[r.canal] += Number(r.total); porPago[r.forma_pago] += Number(r.total); });
+      const porCanal = { shopify: 0, restaurante: 0, whatsapp: 0 }; const porPago = { efectivo: 0, transferencia: 0, pasarela: 0 }; const porCuenta = { plitt: 0, martin: 0 };
+      d.ventasMes.forEach((r) => { porCanal[r.canal] += Number(r.total); porPago[r.forma_pago] += Number(r.total); if (r.cuenta_destino) porCuenta[r.cuenta_destino] += Number(r.total); });
       const maxCanal = Math.max(1, ...Object.values(porCanal));
       const meta = Number(d.meta) || 0;
       const tope = d.tope ? Number(d.tope.tope) : null; const acum = d.tope ? Number(d.tope.acumulado) : 0;
@@ -62,6 +62,7 @@
               <div class="barra-canal"><div class="barra-canal-txt"><span>${U.CANAL[c]}</span><strong>${U.pesos(v)}</strong></div>
               <div class="barra-fondo"><div style="width:${v / maxCanal * 100}%; background:${COLOR[c]}"></div></div></div>`).join('')}
             <div class="por-pago">${Object.entries(porPago).map(([k, v]) => `<span>${U.PAGO[k]} <strong>${U.pesos(v)}</strong></span>`).join('')}</div>
+            <div class="por-pago">Transferencias: <span>Cuenta PLITT <strong>${U.pesos(porCuenta.plitt)}</strong></span><span>Cuenta Martín <strong>${U.pesos(porCuenta.martin)}</strong></span></div>
           </section>
           <section class="tarjeta">
             <div class="tarjeta-cab"><h2>Producción en curso</h2><a href="#produccion">Ver todas</a></div>

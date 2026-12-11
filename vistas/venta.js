@@ -1,7 +1,7 @@
 // Registrar venta (restaurante o WhatsApp). Funciona sin conexión.
 (function () {
   const V = (window.Vistas = window.Vistas || {});
-  const nueva = (canal = 'restaurante') => ({ canal, forma_pago: 'efectivo', cliente: '', cant: {}, buscar: '' });
+  const nueva = (canal = 'restaurante') => ({ canal, forma_pago: 'efectivo', cuenta: null, cliente: '', cant: {}, buscar: '' });
   let v = nueva();
 
   V.venta = {
@@ -33,12 +33,12 @@
           <section class="bloque">
             <h2>Forma de pago</h2>
             <div class="opciones">${U.opcion('pago', 'efectivo', v.forma_pago, 'Efectivo')}${U.opcion('pago', 'transferencia', v.forma_pago, 'Transferencia')}</div>
-            ${v.forma_pago === 'transferencia' ? '<p class="nota-destacada">Queda en «Pagos por verificar» hasta revisar el comprobante.</p>' : ''}
+            ${v.forma_pago === 'transferencia' ? `<h2 class="h2-sep">¿A qué cuenta?</h2><div class="opciones">${U.opcion('cuenta', 'plitt', v.cuenta, 'PLITT')}${U.opcion('cuenta', 'martin', v.cuenta, 'Martín')}</div><p class="nota-destacada">Queda en «Pagos por verificar» hasta revisar el comprobante.</p>` : ''}
             <label class="campo">Cliente (opcional)<input type="text" value="${U.esc(v.cliente)}" data-foco="cliente" autocomplete="off"></label>
           </section>
           <div class="pie-venta">
             <div><small>Total · ${unidades} unid.</small><strong>${U.pesos(total)}</strong></div>
-            <button type="button" class="btn btn-primario" data-accion="guardar"${elegidos.length ? '' : ' disabled'}>Guardar venta</button>
+            <button type="button" class="btn btn-primario" data-accion="guardar"${elegidos.length && (v.forma_pago !== 'transferencia' || v.cuenta) ? '' : ' disabled'}>Guardar venta</button>
           </div>
         </div>`;
     },
@@ -49,13 +49,14 @@
     click(d) {
       const S = window.Store; const { U, ui, toast } = window.App;
       if (d.canal) v.canal = d.canal;
-      else if (d.pago) v.forma_pago = d.pago;
+      else if (d.pago) { v.forma_pago = d.pago; if (d.pago !== 'transferencia') v.cuenta = null; }
+      else if (d.cuenta) v.cuenta = d.cuenta;
       else if (d.mas) v.cant[d.mas] = (v.cant[d.mas] || 0) + 1;
       else if (d.menos) v.cant[d.menos] = Math.max(0, (v.cant[d.menos] || 0) - 1);
       else if (d.accion === 'guardar') {
         const items = S.cache.productos.filter((p) => v.cant[p.id] > 0).map((p) => ({ producto_id: p.id, cantidad: v.cant[p.id], precio_unitario: p.pvp }));
         const total = items.reduce((s, i) => s + i.cantidad * i.precio_unitario, 0);
-        S.guardarVenta({ canal: v.canal, forma_pago: v.forma_pago, bodega_id: ui.bodega, cliente: v.cliente.trim(), items });
+        S.guardarVenta({ canal: v.canal, forma_pago: v.forma_pago, cuenta_destino: v.cuenta, bodega_id: ui.bodega, cliente: v.cliente.trim(), items });
         toast(`Venta de ${U.pesos(total)} guardada${S.online && !S.demo ? '' : ' en el dispositivo'}`);
         v = nueva(v.canal);
       } else return false;
