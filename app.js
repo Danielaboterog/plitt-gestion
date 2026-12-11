@@ -35,7 +35,7 @@
     menu() {
       return [
         ['tablero', 'Tablero'], ['venta', 'Registrar venta'], ['ventas', 'Ventas'], ['inventario', 'Inventario'],
-        ['productos', 'Productos y costos'], ['produccion', 'Producción'], ['usuarios', 'Usuarios']
+        ['productos', 'Productos e insumos'], ['produccion', 'Producción'], ['usuarios', 'Usuarios']
       ].filter(([k]) => App.permitida(k));
     },
     permitida(k) { const v = App.vistas[k]; return v && (!v.roles || v.roles.includes(S.rol)); },
