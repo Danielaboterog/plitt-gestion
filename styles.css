@@ -204,3 +204,5 @@ input:focus, select:focus { border-color: var(--verde); outline: none; }
   .venta-cab { flex-wrap: wrap; }
   .venta-cab .fila-txt { flex-basis: 100%; }
 }
+.sin-margen { margin-top: 0; }
+.input-min { width: 88px; min-height: 44px; text-align: right; flex: none; }

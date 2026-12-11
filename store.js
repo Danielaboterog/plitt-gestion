@@ -76,15 +76,16 @@
       if (this.demo || !this.online) return;
       const s = await this.session();
       if (!s) return;
-      const [perfil, productos, bodegas, stock] = await Promise.all([
+      const [perfil, productos, bodegas, stock, minimos] = await Promise.all([
         this.sb.from('perfiles').select('nombre, rol, activo, email').eq('id', s.user.id).maybeSingle(),
         this.sb.from('productos').select('id, sku, nombre, presentacion, linea, tasa_iva, pvp, stock_minimo, shopify_variant_id').eq('activo', true).order('nombre').order('presentacion'),
         this.sb.from('bodegas').select('id, nombre, orden').eq('activa', true).order('orden').order('nombre'),
-        this.sb.from('stock_actual').select('producto_id, bodega_id, stock')
+        this.sb.from('stock_actual').select('producto_id, bodega_id, stock'),
+        this.sb.from('minimos_bodega').select('producto_id, bodega_id, minimo')
       ]);
-      const err = perfil.error || productos.error || bodegas.error || stock.error;
+      const err = perfil.error || productos.error || bodegas.error || stock.error || minimos.error;
       if (err) throw err;
-      this.cache = { perfil: perfil.data, productos: productos.data, bodegas: bodegas.data, stock: stock.data, guardado: new Date().toISOString() };
+      this.cache = { perfil: perfil.data, productos: productos.data, bodegas: bodegas.data, stock: stock.data, minimos: minimos.data, guardado: new Date().toISOString() };
       this.emit();
     },
 
@@ -115,6 +116,8 @@
       const base = this.cache.stock.find((s) => s.producto_id === productoId && s.bodega_id === bodegaId)?.stock ?? 0;
       return base + this.pendienteDe(productoId, bodegaId);
     },
+    // Mínimo de un producto en un lugar (0 = sin mínimo).
+    minimoDe(productoId, bodegaId) { return (this.cache.minimos || []).find((m) => m.producto_id === productoId && m.bodega_id === bodegaId)?.minimo ?? 0; },
     stockTotal(productoId) { return this.cache.bodegas.reduce((t, b) => t + this.stockDe(productoId, b.id), 0); },
     pendienteDe(productoId, bodegaId) {
       let d = 0;

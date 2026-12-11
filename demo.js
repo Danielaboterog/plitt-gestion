@@ -15,7 +15,9 @@
     cache() {
       const stock = [];
       productos.forEach((pr, i) => bodegas.forEach((b, j) => stock.push({ producto_id: pr.id, bodega_id: b.id, stock: j === 0 ? [2, 12, 9, 14, 6, 8, 3, 20, 11][i] : j === 1 ? 10 : 4 })));
-      return { perfil: { nombre: 'Demostración', rol: 'admin', activo: true, email: 'demo' }, productos, bodegas, stock, guardado: new Date().toISOString() };
+      const minimos = [];
+      productos.forEach((pr) => bodegas.forEach((b, j) => minimos.push({ producto_id: pr.id, bodega_id: b.id, minimo: [10, 5, 3][j] })));
+      return { minimos, perfil: { nombre: 'Demostración', rol: 'admin', activo: true, email: 'demo' }, productos, bodegas, stock, guardado: new Date().toISOString() };
     },
     consulta(nombre) {
       const ventas = [

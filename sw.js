@@ -1,6 +1,6 @@
 // Guarda la app en el dispositivo para que abra sin internet.
 // Los datos (Supabase) no pasan por aquí: los maneja store.js.
-const VERSION = 'plitt-v5';
+const VERSION = 'plitt-v6';
 const ARCHIVOS = [
   './', 'index.html', 'styles.css', 'config.js', 'demo.js', 'store.js', 'app.js', 'vistas/tablero.js', 'vistas/venta.js', 'vistas/ventas.js', 'vistas/inventario.js', 'vistas/productos.js', 'vistas/produccion.js', 'vistas/usuarios.js', 'manifest.webmanifest',
   'vendor/supabase.js', 'fonts/Figtree-Regular.ttf', 'fonts/Figtree-Medium.ttf', 'fonts/Figtree-SemiBold.ttf',
@@ -20,7 +20,8 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   // Red primero (para recibir actualizaciones); si no hay red, lo guardado.
   e.respondWith(
-    fetch(e.request)
+    // no-cache: pregunta siempre al servidor si hay versión nueva (si no la hay, responde rápido).
+    (e.request.mode === 'navigate' ? fetch(e.request) : fetch(e.request.url, { cache: 'no-cache' }))
       .then((r) => { const copia = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, copia)); return r; })
       .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html')))
   );
