@@ -126,8 +126,8 @@
     },
 
     // ---------- Registro local ----------
-    guardarVenta({ canal, forma_pago, bodega_id, cliente, items }) {
-      const venta = { id: this.uuid(), canal, forma_pago, bodega_id, cliente: cliente || null, hecha_en: new Date().toISOString() };
+    guardarVenta({ canal, forma_pago, cuenta_destino, bodega_id, cliente, items }) {
+      const venta = { id: this.uuid(), canal, forma_pago, cuenta_destino: forma_pago === 'transferencia' ? cuenta_destino : null, bodega_id, cliente: cliente || null, hecha_en: new Date().toISOString() };
       const filas = items.map((i) => ({ id: this.uuid(), venta_id: venta.id, producto_id: i.producto_id, cantidad: i.cantidad, precio_unitario: i.precio_unitario }));
       this.outbox = [...this.outbox, { tipo: 'venta', venta, items: filas, total: filas.reduce((t, i) => t + i.cantidad * i.precio_unitario, 0) }];
       this.sync();

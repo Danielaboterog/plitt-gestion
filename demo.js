@@ -19,7 +19,7 @@
     },
     consulta(nombre) {
       const ventas = [
-        { id: 'v1', canal: 'whatsapp', forma_pago: 'transferencia', estado_pago: 'por_verificar', total: 59800, cliente: 'Cliente de ejemplo', hecha_en: hace(2), bodega_id: 'b1', venta_items: [{ producto_id: p(7), cantidad: 2, precio_unitario: 29900 }] },
+        { id: 'v1', canal: 'whatsapp', forma_pago: 'transferencia', cuenta_destino: 'martin', estado_pago: 'por_verificar', total: 59800, cliente: 'Cliente de ejemplo', hecha_en: hace(2), bodega_id: 'b1', venta_items: [{ producto_id: p(7), cantidad: 2, precio_unitario: 29900 }] },
         { id: 'v2', canal: 'restaurante', forma_pago: 'efectivo', estado_pago: 'verificado', total: 41800, cliente: null, hecha_en: hace(5), bodega_id: 'b1', venta_items: [{ producto_id: p(0), cantidad: 1, precio_unitario: 29900 }, { producto_id: p(6), cantidad: 1, precio_unitario: 11900 }] },
         { id: 'v3', canal: 'shopify', forma_pago: 'pasarela', estado_pago: 'verificado', total: 109900, cliente: 'Pedido web #1001', hecha_en: hace(26), bodega_id: 'b2', venta_items: [{ producto_id: p(4), cantidad: 1, precio_unitario: 109900 }] }
       ];
@@ -28,8 +28,8 @@
         ventasMes: [
           { canal: 'shopify', forma_pago: 'pasarela', total: 6230000, num_ventas: 61 },
           { canal: 'restaurante', forma_pago: 'efectivo', total: 2150000, num_ventas: 48 },
-          { canal: 'restaurante', forma_pago: 'transferencia', total: 1760000, num_ventas: 30 },
-          { canal: 'whatsapp', forma_pago: 'transferencia', total: 2340000, num_ventas: 27 }
+          { canal: 'restaurante', forma_pago: 'transferencia', cuenta_destino: 'plitt', total: 1760000, num_ventas: 30 },
+          { canal: 'whatsapp', forma_pago: 'transferencia', cuenta_destino: 'martin', total: 2340000, num_ventas: 27 }
         ],
         tope: [{ anio: new Date().getFullYear(), acumulado: 12480000, tope: 183309000, pct_usado: 6.8 }],
         meta: [{ clave: 'meta_ventas_mes', valor: 20000000 }],

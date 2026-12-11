@@ -13,6 +13,7 @@
     bodega: (id) => S.cache.bodegas.find((b) => b.id === id)?.nombre ?? '—',
     CANAL: { shopify: 'Shopify', restaurante: 'Restaurante', whatsapp: 'WhatsApp' },
     PAGO: { efectivo: 'Efectivo', transferencia: 'Transferencia', pasarela: 'Pasarela web' },
+    CUENTA: { plitt: 'cuenta PLITT', martin: 'cuenta Martín' },
     ROLES: { admin: 'Admin', operaciones: 'Operaciones', ventas: 'Ventas', lectura: 'Solo lectura' },
     puede: (...roles) => roles.includes(S.rol),
     opcion: (attr, val, actual, txt) => `<button type="button" class="opcion${actual === val ? ' activa' : ''}" aria-pressed="${actual === val}" data-${attr}="${U.esc(val)}">${txt}</button>`,
