@@ -3,7 +3,7 @@
   const V = (window.Vistas = window.Vistas || {});
   const ETAPAS = ['borrador', 'enviada', 'aceptada', 'insumos_entregados', 'en_produccion', 'recibida'];
   const NOMBRE = { borrador: 'Borrador', enviada: 'Enviada', aceptada: 'Aceptada', insumos_entregados: 'Insumos entregados', en_produccion: 'En producción', recibida: 'Recibida', cancelada: 'Cancelada' };
-  const st = { lista: null, error: null, abierta: null, nueva: false, recibir: null, lineas: 3 };
+  const st = { lista: null, error: null, abierta: null, nueva: false, recibir: null, entregar: null, lineas: 3 };
 
   async function cargar() {
     const S = window.Store;
@@ -75,6 +75,31 @@
     </form>`;
   }
 
+  // Insumos que PLITT debe entregar al proveedor según la receta de cada producto de la orden.
+  function listaInsumos(o) {
+    const { U } = window.App; const S = window.Store;
+    const req = S.insumosPara(o.op_items || [], true);
+    const ids = Object.keys(req);
+    return ids.length ? `<ul>${ids.map((id) => `<li><span>${req[id]} × ${U.esc(U.nombreProd(id))}</span><span class="sub">hay ${S.stockTotal(id)}</span></li>`).join('')}</ul>` : '';
+  }
+
+  function formEntregar(o) {
+    const { U } = window.App; const S = window.Store;
+    const req = S.insumosPara(o.op_items || [], true);
+    const ids = Object.keys(req);
+    const principal = S.cache.bodegas[0]?.id;
+    return `<form class="tarjeta-form" data-form="entregar">
+      <h2>Insumos entregados · ${U.esc(o.codigo)}</h2>
+      <p class="ayuda">La app calculó lo que se necesita según los insumos de cada producto. Corrige con lo que de verdad le entregaron a ${U.esc(o.proveedor.split(' ')[0])}: eso se descuenta del inventario.</p>
+      <label class="campo">Salen de<select name="bodega">${S.cache.bodegas.map((b) => `<option value="${b.id}"${b.id === principal ? ' selected' : ''}>${U.esc(b.nombre)}</option>`).join('')}</select></label>
+      ${ids.length ? `<div class="lista">${ids.map((id) => `<label class="fila">
+        <span class="fila-txt"><span class="nombre">${U.esc(U.nombreProd(id))}</span><span class="sub">Se necesitan ${req[id]} · hay ${S.stockTotal(id)} en total</span></span>
+        <input type="number" class="input-min" name="ins_${id}" min="0" step="1" inputmode="numeric" value="${req[id]}" aria-label="Entregadas de ${U.esc(U.nombreProd(id))}"></label>`).join('')}</div>`
+      : '<p class="aviso-suave">Los productos de esta orden no tienen insumos definidos, o la orden no tiene productos. Puedes definirlos en «Productos e insumos» › Editar, o continuar sin descontar nada.</p>'}
+      <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cerrar">Cancelar</button><button type="submit" class="btn btn-primario">Guardar entrega</button></div>
+    </form>`;
+  }
+
   function lineas(f) {
     const out = [];
     for (let i = 0; i < 40; i++) {
@@ -95,14 +120,16 @@
       if (!st.lista) return U.cargando;
       const ab = st.lista.find((o) => o.id === st.abierta);
       return `
-        ${gestiona && !st.nueva && !st.recibir ? '<div class="barra"><span></span><button type="button" class="btn btn-secundario" data-accion="nueva">+ Nueva orden</button></div>' : ''}
+        ${gestiona && !st.nueva && !st.recibir && !st.entregar ? '<div class="barra"><span></span><button type="button" class="btn btn-secundario" data-accion="nueva">+ Nueva orden</button></div>' : ''}
         ${st.nueva ? formNueva() : ''}
         ${st.recibir ? formRecibir(st.lista.find((o) => o.id === st.recibir)) : ''}
+        ${st.entregar ? formEntregar(st.lista.find((o) => o.id === st.entregar)) : ''}
         <div class="lista">${st.lista.map((o) => `
           <div class="venta-fila${st.abierta === o.id ? ' abierta' : ''}">
             <button type="button" class="venta-cab bloque-cab" data-abrir="${o.id}" aria-expanded="${st.abierta === o.id}">${resumen(o)}</button>
             ${st.abierta === o.id ? `<div class="venta-detalle">
               ${o.op_items?.length ? `<ul>${o.op_items.map((i) => `<li><span>${i.cantidad} × ${U.esc(U.nombreProd(i.producto_id))}</span><span>${i.costo_unitario ? U.pesos(i.costo_unitario) + ' c/u' : ''}</span></li>`).join('')}</ul>` : '<p class="sub">Sin productos cargados en la orden.</p>'}
+              ${o.op_items?.length && S.insumosPara(o.op_items, true) && Object.keys(S.insumosPara(o.op_items, true)).length ? `<p class="sub"><strong>Insumos PLITT para esta orden:</strong></p>${listaInsumos(o)}` : ''}
               ${o.nota ? `<p class="sub">${U.esc(o.nota)}</p>` : ''}
               ${o.fecha_orden ? `<p class="sub">Orden del ${U.fecha(o.fecha_orden + 'T12:00', false)}${o.recibida_en ? ' · recibida el ' + U.fecha(o.recibida_en + 'T12:00', false) : ''}</p>` : ''}
               ${gestiona && !['recibida', 'cancelada'].includes(o.estado) ? `<div class="acciones-izq">
@@ -123,14 +150,14 @@
       };
       if (d.abrir) st.abierta = st.abierta === d.abrir ? null : d.abrir;
       else if (d.accion === 'nueva') { st.nueva = true; st.lineas = 3; }
-      else if (d.accion === 'cerrar') { st.nueva = false; st.recibir = null; }
+      else if (d.accion === 'cerrar') { st.nueva = false; st.recibir = null; st.entregar = null; }
       else if (d.accion === 'mas-lineas') {
         // Se agregan sin redibujar, para no borrar lo que ya se escribió.
         document.querySelector('[data-accion="mas-lineas"]').insertAdjacentHTML('beforebegin', lineaProducto(st.lineas) + lineaProducto(st.lineas + 1));
         st.lineas += 2; return false;
       }
       else if (d.recibir) { st.recibir = d.recibir; st.lineas = 3; window.scrollTo(0, 0); }
-      else if (d.avanzar) { const o = st.lista.find((x) => x.id === d.avanzar); const sig = ETAPAS[ETAPAS.indexOf(o.estado) + 1]; await upd(o.id, { estado: sig }, `${o.codigo}: ${NOMBRE[sig]}`); }
+      else if (d.avanzar) { const o = st.lista.find((x) => x.id === d.avanzar); const sig = ETAPAS[ETAPAS.indexOf(o.estado) + 1]; if (sig === 'insumos_entregados') { st.entregar = o.id; window.scrollTo(0, 0); return; } await upd(o.id, { estado: sig }, `${o.codigo}: ${NOMBRE[sig]}`); }
       else if (d.pago) { const o = st.lista.find((x) => x.id === d.op); const campo = d.pago === 'anticipo' ? 'anticipo_pagado' : 'saldo_pagado'; await upd(o.id, { [campo]: !o[campo] }, 'Pago actualizado'); }
       else if (d.cancelar) { if (!confirm('¿Cancelar esta orden?')) return false; await upd(d.cancelar, { estado: 'cancelada' }, 'Orden cancelada'); }
       else return false;
@@ -149,6 +176,19 @@
           return sb.from('op_items').insert(items.map((i) => ({ ...i, op_id: r.data.id })));
         });
         st.nueva = false; toast(`Orden ${fila.codigo} creada`); if (!S.demo) await cargar();
+      } else if (nombre === 'entregar') {
+        const o = st.lista.find((x) => x.id === st.entregar); const { U } = window.App;
+        const bodega = f.get('bodega');
+        const usos = [];
+        for (const [k, v] of f.entries()) if (k.startsWith('ins_')) { const q = parseInt(v, 10) || 0; if (q > 0) usos.push({ insumo_id: k.slice(4), q }); }
+        const faltan = usos.filter((u) => u.q > S.stockDe(u.insumo_id, bodega)).map((u) => U.nombreProd(u.insumo_id));
+        if (faltan.length && !confirm(`Según la app no alcanza en ${U.bodega(bodega)}: ${faltan.join(', ')}. ¿Guardar de todas formas?`)) return;
+        await S.enLinea((sb) => sb.from('ordenes_produccion').update({ estado: 'insumos_entregados' }).eq('id', o.id));
+        usos.forEach((u) => S.guardarMovimiento({ producto_id: u.insumo_id, bodega_id: bodega, tipo: 'salida', cantidad: -u.q, op_id: o.id, nota: `Entregado a ${o.proveedor.split(' ')[0]} · ${o.codigo}` }));
+        S.sync();
+        if (S.demo) Object.assign(o, { estado: 'insumos_entregados' });
+        st.entregar = null; toast(`${o.codigo}: insumos entregados${usos.length ? ` · ${usos.reduce((t, u) => t + u.q, 0)} unidades descontadas` : ''}`);
+        if (!S.demo) await cargar();
       } else if (nombre === 'recibir') {
         const o = st.lista.find((x) => x.id === st.recibir);
         const items = lineas(f);

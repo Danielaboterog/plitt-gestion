@@ -22,19 +22,37 @@
     window.App.render();
   }
 
+  // Insumos que se descuentan al empacar N unidades de un producto (cantidades editables).
+  function htmlEmpaque(productoId, n) {
+    const { U, ui } = window.App; const S = window.Store;
+    const receta = S.recetaDe(productoId);
+    if (!receta.length) return '<p class="aviso-suave">Este producto no tiene insumos definidos, así que solo se suma el producto. Defínelos en «Productos e insumos» › Editar.</p>';
+    const req = S.insumosPara([{ producto_id: productoId, cantidad: n }]);
+    return `<h2 class="h2-sep">Insumos que se descuentan</h2>
+      <div class="lista">${receta.map((r) => { const hay = S.stockDe(r.insumo_id, ui.bodega); const q = n ? req[r.insumo_id] : ''; return `<label class="fila">
+        <span class="fila-txt"><span class="nombre">${U.esc(U.nombreProd(r.insumo_id))}</span><span class="sub">${r.cantidad.toLocaleString('es-CO')} por unidad · hay ${hay}${n && q > hay ? ' · <strong>no alcanza</strong>' : ''}</span></span>
+        <input type="number" class="input-min" name="ins_${r.insumo_id}" min="0" step="1" inputmode="numeric" value="${q}" aria-label="Cantidad de ${U.esc(U.nombreProd(r.insumo_id))}"></label>`; }).join('')}</div>`;
+  }
+  function refrescarEmpaque() {
+    const box = document.getElementById('insumos-empaque'); if (!box) return;
+    const n = parseInt(document.querySelector('form[data-form=mov] [name=cantidad]')?.value, 10) || 0;
+    box.innerHTML = htmlEmpaque(st.form.producto_id, n);
+  }
+
   function form() {
     const { U, ui } = window.App; const S = window.Store; const f = st.form;
     const otras = S.cache.bodegas.filter((b) => b.id !== ui.bodega);
     return `<form class="tarjeta-form" data-form="mov">
       <h2>Registrar en ${U.esc(U.bodega(ui.bodega))}</h2>
-      <div class="opciones">${U.opcion('tipo', 'entrada', f.tipo, 'Entrada')}${U.opcion('tipo', 'salida', f.tipo, 'Salida')}${U.opcion('tipo', 'ajuste', f.tipo, 'Conteo')}${U.opcion('tipo', 'traslado', f.tipo, 'Traslado')}</div>
-      <p class="ayuda">${{ entrada: 'Lo que llega a este lugar (compra, proveedor, devolución de cliente).', ajuste: 'Escribe cuántas unidades contaste. La app calcula la diferencia con lo que dice el sistema.', traslado: 'Mueve unidades de este lugar a otro.', salida: 'Unidades que se van y no vuelven: insumos usados o entregados a un proveedor (p. ej. Eco Granja), producto dañado, muestras.' }[f.tipo]}</p>
-      <label class="campo">Producto o insumo<select name="producto_id" required>${[['producto', 'Productos'], ['insumo', 'Insumos']].map(([t, et]) => { const ps = S.cache.productos.filter((p) => (p.tipo || 'producto') === t); return ps.length ? `<optgroup label="${et}">${ps.map((p) => `<option value="${p.id}"${p.id === f.producto_id ? ' selected' : ''}>${U.esc(p.nombre)} ${U.esc(p.presentacion)} · hay ${S.stockDe(p.id, ui.bodega)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
+      <div class="opciones">${U.opcion('tipo', 'entrada', f.tipo, 'Entrada')}${U.opcion('tipo', 'empaque', f.tipo, 'Empaque propio')}${U.opcion('tipo', 'salida', f.tipo, 'Salida')}${U.opcion('tipo', 'ajuste', f.tipo, 'Conteo')}${U.opcion('tipo', 'traslado', f.tipo, 'Traslado')}</div>
+      <p class="ayuda">${{ empaque: 'Productos que empacamos nosotros: suma el producto y descuenta los insumos de su receta en este mismo lugar. Revisa las cantidades antes de guardar.', entrada: 'Lo que llega a este lugar (compra, proveedor, devolución de cliente). Lo que llega de Eco Granja se recibe desde Producción.', ajuste: 'Escribe cuántas unidades contaste. La app calcula la diferencia con lo que dice el sistema.', traslado: 'Mueve unidades de este lugar a otro.', salida: 'Unidades que se van y no vuelven: insumos usados o entregados a un proveedor (p. ej. Eco Granja), producto dañado, muestras.' }[f.tipo]}</p>
+      <label class="campo">Producto o insumo<select name="producto_id" required>${[['producto', 'Productos'], ['insumo', 'Insumos']].filter(([t]) => f.tipo !== 'empaque' || t === 'producto').map(([t, et]) => { const ps = S.cache.productos.filter((p) => (p.tipo || 'producto') === t); return ps.length ? `<optgroup label="${et}">${ps.map((p) => `<option value="${p.id}"${p.id === f.producto_id ? ' selected' : ''}>${U.esc(p.nombre)} ${U.esc(p.presentacion)} · hay ${S.stockDe(p.id, ui.bodega)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
       <div class="dos">
         <label class="campo">${f.tipo === 'ajuste' ? 'Unidades contadas' : 'Cantidad'}<input type="number" name="cantidad" inputmode="numeric" step="1" min="${f.tipo === 'ajuste' ? 0 : 1}" required></label>
         ${f.tipo === 'traslado' ? `<label class="campo">Hacia<select name="destino">${otras.map((b) => `<option value="${b.id}">${U.esc(b.nombre)}</option>`).join('')}</select></label>` : `<label class="campo">Lote<input type="text" name="lote" autocomplete="off"></label>`}
       </div>
-      ${f.tipo === 'entrada' ? `<div class="dos"><label class="campo">Vence<input type="date" name="vence"></label><label class="campo">Nota<input type="text" name="nota" autocomplete="off"></label></div>` : `<label class="campo">Nota<input type="text" name="nota" autocomplete="off"></label>`}
+      ${f.tipo === 'empaque' ? `<div id="insumos-empaque">${htmlEmpaque(f.producto_id, 0)}</div>` : ''}
+      ${f.tipo === 'entrada' || f.tipo === 'empaque' ? `<div class="dos"><label class="campo">Vence<input type="date" name="vence"></label><label class="campo">Nota<input type="text" name="nota" autocomplete="off"></label></div>` : `<label class="campo">Nota<input type="text" name="nota" autocomplete="off"></label>`}
       <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cancelar">Cancelar</button><button type="submit" class="btn btn-primario">Guardar</button></div>
     </form>`;
   }
@@ -87,8 +105,12 @@
             <span class="numero">${n}</span><span class="estado ${cls}">${txt}</span></div>`; }).join('') || U.sinDatos('No hay productos con ese nombre.')}</div>
         ${guardado ? `<p class="pie-nota">Datos de la nube al ${U.esc(guardado)}</p>` : ''}`;
     },
-    input(el) { if (el.dataset.foco === 'buscar-inv') st.buscar = el.value; else return false; },
-    change(el) { if (el.name === 'producto_id' && st.form) { st.form.producto_id = el.value; } return false; },
+    input(el) {
+      if (el.dataset.foco === 'buscar-inv') { st.buscar = el.value; return; }
+      if (el.name === 'cantidad' && st.form?.tipo === 'empaque') refrescarEmpaque();
+      return false;
+    },
+    change(el) { if (el.name === 'producto_id' && st.form) { st.form.producto_id = el.value; if (st.form.tipo === 'empaque') refrescarEmpaque(); } return false; },
     click(d) {
       if (d.clase) st.clase = d.clase;
       else if (d.pestana) { st.pestana = d.pestana; if (d.pestana === 'movs') cargarMovs(); }
@@ -96,7 +118,11 @@
       else if (d.accion === 'cancelar') st.form = null;
       else if (d.accion === 'minimos') { if (!window.Store.online && !window.Store.demo) throw new Error('Necesitas conexión para cambiar los mínimos.'); st.editarMin = true; }
       else if (d.accion === 'cerrar-min') st.editarMin = false;
-      else if (d.tipo) st.form.tipo = d.tipo;
+      else if (d.tipo) {
+        st.form.tipo = d.tipo;
+        const ps = window.Store.cache.productos;
+        if (d.tipo === 'empaque' && ps.find((p) => p.id === st.form.producto_id)?.tipo === 'insumo') st.form.producto_id = ps.find((p) => p.tipo !== 'insumo')?.id;
+      }
       else return false;
     },
     async submit(nombre, f) {
@@ -114,6 +140,15 @@
       if (st.form.tipo === 'entrada') {
         S.guardarMovimiento({ ...base, bodega_id: ui.bodega, tipo: 'entrada', cantidad: n });
         toast(`Entrada de ${n} guardada`);
+      } else if (st.form.tipo === 'empaque') {
+        const usos = [];
+        for (const [k, v] of f.entries()) if (k.startsWith('ins_')) { const q = parseInt(v, 10) || 0; if (q > 0) usos.push({ insumo_id: k.slice(4), q }); }
+        const faltan = usos.filter((u) => u.q > S.stockDe(u.insumo_id, ui.bodega)).map((u) => U.nombreProd(u.insumo_id));
+        if (faltan.length && !confirm(`Según la app no alcanza: ${faltan.join(', ')}. ¿Guardar de todas formas? (Quizá falta registrar una entrada de insumos.)`)) return;
+        const nombre = U.nombreProd(producto_id);
+        S.guardarMovimiento({ ...base, bodega_id: ui.bodega, tipo: 'entrada', cantidad: n, nota: base.nota || 'Empaque propio' });
+        usos.forEach((u) => S.guardarMovimiento({ producto_id: u.insumo_id, bodega_id: ui.bodega, tipo: 'salida', cantidad: -u.q, nota: `Empaque de ${n} × ${nombre}` }));
+        toast(`Empaque de ${n} guardado${usos.length ? ` · ${usos.length} insumos descontados` : ''}`);
       } else if (st.form.tipo === 'salida') {
         if (n > S.stockDe(producto_id, ui.bodega) && !confirm('Vas a sacar más de lo que hay en este lugar. ¿Continuar?')) return;
         S.guardarMovimiento({ ...base, bodega_id: ui.bodega, tipo: 'salida', cantidad: -n });

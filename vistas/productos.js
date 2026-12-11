@@ -53,7 +53,7 @@
             ${admin ? `<th scope="col" style="width:${insumos ? 12 : 8}%"><span class="sr">Editar</span></th>` : ''}
           </tr></thead>
           <tbody>${lista.map((p) => { const c = costo(p.id); const m = c && c.margen_pct !== null ? Number(c.margen_pct) : null; return `<tr>
-            <th scope="row"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub bloque-sub">${U.esc(p.sku)}${p.solo_tienda ? ' · <span class="marca-tienda">solo Tienda</span>' : ''}${admin && c && !c.verificado ? ' · <span class="marca">por verificar</span>' : ''}</span></th>
+            <th scope="row"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub bloque-sub">${U.esc(p.sku)}${p.solo_tienda ? ' · <span class="marca-tienda">solo Tienda</span>' : ''}${!insumos && S.recetaDe(p.id).length ? ` · ${S.recetaDe(p.id).length} insumos` : ''}${admin && c && !c.verificado ? ' · <span class="marca">por verificar</span>' : ''}</span></th>
             ${insumos ? '' : `<td class="num">${U.pesos(p.pvp)}</td>`}
             ${admin ? `<td class="num">${c ? U.pesos(c.costo_unitario) : '—'}</td>` : ''}
             ${admin && !insumos ? `<td class="num"><span class="${m !== null && m < 30 ? 'margen-bajo' : ''}">${m !== null ? m.toLocaleString('es-CO') + '%' : '—'}</span></td>` : ''}
@@ -74,6 +74,10 @@
       if (d.pestana) { st.pestana = d.pestana; st.nuevo = false; st.editar = null; }
       else if (d.accion === 'nuevo') { st.nuevo = true; st.editar = null; window.scrollTo(0, 0); }
       else if (d.editar) { st.editar = d.editar; st.nuevo = false; st.historial = null; cargarHistorial(d.editar); window.scrollTo(0, 0); }
+      else if (d.accion === 'mas-receta') {
+        document.querySelector('[data-accion="mas-receta"]').insertAdjacentHTML('beforebegin', lineaReceta(st.lineasReceta));
+        st.lineasReceta += 1; return false;
+      }
       else if (d.accion === 'cerrar') { st.editar = null; st.nuevo = false; }
       else return false;
     },
@@ -92,12 +96,20 @@
       if (costo === null && c) throw new Error('Revisa el costo.');
       if (!insumo && pvp % 1000 !== 900 && !confirm('La regla de PLITT es que los precios terminen en 900. ¿Guardar de todas formas?')) return;
       const cambioCosto = costo !== null && (!c || c.costo_unitario !== costo || c.pvp !== pvp || c.verificado !== verificado || (c.nota || null) !== nota);
+      const receta = insumo ? null : leerReceta(f, p.id);
+      const recetaAntes = JSON.stringify(S.recetaDe(p.id).map((r) => [r.insumo_id, r.cantidad, r.al_proveedor]).sort());
+      const cambioReceta = receta && JSON.stringify(receta.map((r) => [r.insumo_id, r.cantidad, r.al_proveedor]).sort()) !== recetaAntes;
       await S.enLinea((sb) => Promise.all([
         sb.from('productos').update(cambios).eq('id', p.id),
         cambioCosto ? sb.from('costos_producto').insert({ producto_id: p.id, costo_unitario: costo, pvp, verificado, nota, fuente: 'App PLITT' }) : null
       ]));
+      if (cambioReceta) await S.enLinea(async (sb) => {
+        const r = await sb.from('recetas').delete().eq('producto_id', p.id);
+        if (r.error || !receta.length) return r;
+        return sb.from('recetas').insert(receta);
+      });
       if (S.demo) {
-        const cc = S.cache; Object.assign(cc.productos.find((x) => x.id === p.id), cambios); S.cache = cc;
+        const cc = S.cache; Object.assign(cc.productos.find((x) => x.id === p.id), cambios); if (cambioReceta) cc.recetas = [...(cc.recetas || []).filter((r) => r.producto_id !== p.id), ...receta]; S.cache = cc;
         if (c && costo !== null) Object.assign(c, { costo_unitario: costo, pvp, verificado, nota, margen_pct: pvp ? Math.round((pvp - costo) / pvp * 1000) / 10 : null });
       }
       st.editar = null;
@@ -167,6 +179,34 @@
     </form>`;
   }
 
+  // Receta: insumos que pone PLITT por cada unidad. Lo que pone el proveedor (p. ej. envases de Eco Granja) no va aquí.
+  function lineaReceta(i, r) {
+    const { U } = window.App; const S = window.Store;
+    const insumos = S.cache.productos.filter((x) => x.tipo === 'insumo');
+    return `<div class="linea-op">
+      <label class="campo"><span class="sr">Insumo ${i + 1}</span><select name="rins_${i}"><option value="">— Insumo —</option>${insumos.map((x) => `<option value="${x.id}"${r?.insumo_id === x.id ? ' selected' : ''}>${U.esc(x.nombre)} ${U.esc(x.presentacion)}</option>`).join('')}</select></label>
+      <label class="campo"><span class="sr">Cantidad por unidad ${i + 1}</span><input type="number" name="rcant_${i}" min="0" step="any" inputmode="decimal" placeholder="Por unidad" value="${r?.cantidad ?? ''}"></label>
+      <label class="campo linea-ancha"><span class="sr">Quién lo pone ${i + 1}</span><select name="rprov_${i}"><option value="1"${r?.al_proveedor === false ? '' : ' selected'}>Se le entrega al proveedor (y se usa al empacar)</option><option value="0"${r?.al_proveedor === false ? ' selected' : ''}>Solo cuando empacamos nosotros (el proveedor pone el suyo)</option></select></label>
+    </div>`;
+  }
+  function bloqueReceta(p) {
+    const S = window.Store;
+    const receta = S.recetaDe(p.id);
+    const hayInsumos = S.cache.productos.some((x) => x.tipo === 'insumo');
+    st.lineasReceta = receta.length + 2;
+    return `<h2 class="h2-sep">Insumos por unidad</h2>
+      <p class="ayuda">Lo que pone PLITT por cada unidad (etiquetas, cajas, termoencogible; envases si empacamos nosotros). En cada insumo indica si se le entrega al proveedor (etiquetas, cajas) o si solo se usa cuando empacamos nosotros (p. ej. envases, porque Eco Granja pone los suyos). Ej.: 2 etiquetas = cantidad 2. Una caja para 6 unidades = 0,167.</p>
+      ${hayInsumos ? [...receta, null, null].map((r, i) => lineaReceta(i, r)).join('') + '<button type="button" class="btn-texto" data-accion="mas-receta">+ Otro insumo</button>' : '<p class="aviso-suave">Primero crea los insumos en la pestaña «Insumos».</p>'}`;
+  }
+  function leerReceta(f, productoId) {
+    const out = {};
+    for (let i = 0; i < 60; i++) {
+      const id = f.get('rins_' + i); const c = parseFloat(String(f.get('rcant_' + i) || '').replace(',', '.'));
+      if (id && c > 0) out[id] = { cantidad: (out[id]?.cantidad || 0) + c, al_proveedor: f.get('rprov_' + i) !== '0' };
+    }
+    return Object.entries(out).map(([insumo_id, v]) => ({ producto_id: productoId, insumo_id, ...v }));
+  }
+
   function formEditar(id, c) {
     const { U } = window.App; const p = U.producto(id); const insumo = p.tipo === 'insumo';
     return `<form class="tarjeta-form" data-form="editar">
@@ -182,6 +222,7 @@
       <label class="campo">Nota del costo<input type="text" name="nota" value="${U.esc(c?.nota || '')}" autocomplete="off"></label>
       <label class="check"><input type="checkbox" name="verificado"${c?.verificado ? ' checked' : ''}> Costo verificado</label>
       ${insumo ? '' : `<label class="check"><input type="checkbox" name="solo_tienda"${p.solo_tienda ? ' checked' : ''}> Solo se vende en la Tienda Restaurante</label>`}
+      ${insumo ? '' : bloqueReceta(p)}
       ${st.historial?.length ? `<details class="historial"><summary>Historial de costos (${st.historial.length})</summary><ul>${st.historial.map((h) => `<li>${U.fecha(h.creado_en, false)} · costo ${U.pesos(h.costo_unitario)}${h.pvp ? ' · PVP ' + U.pesos(h.pvp) : ''}${h.verificado ? ' · verificado' : ''}${h.nota ? ' · ' + U.esc(h.nota) : ''}</li>`).join('')}</ul></details>` : ''}
       <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cerrar">Cancelar</button><button type="submit" class="btn btn-primario">Guardar</button></div>
     </form>`;
