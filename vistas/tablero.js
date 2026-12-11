@@ -36,8 +36,8 @@
       const tope = d.tope ? Number(d.tope.tope) : null; const acum = d.tope ? Number(d.tope.acumulado) : 0;
       const pct = tope ? Math.min(100, acum / tope * 100) : 0;
       const bajos = [];
-      S.cache.productos.forEach((p) => S.cache.bodegas.forEach((b) => { const n = S.stockDe(p.id, b.id); if (p.stock_minimo && n < p.stock_minimo) bajos.push({ p, b, n }); }));
-      bajos.sort((a, b) => a.n / a.p.stock_minimo - b.n / b.p.stock_minimo);
+      S.cache.productos.forEach((p) => S.cache.bodegas.forEach((b) => { const n = S.stockDe(p.id, b.id); const min = S.minimoDe(p.id, b.id); if (min && n < min) bajos.push({ p, b, n, min }); }));
+      bajos.sort((a, b) => a.n / a.min - b.n / b.min);
       const COLOR = { shopify: '#04261F', restaurante: '#A45618', whatsapp: '#AAB474' };
       const mesTxt = new Date().toLocaleDateString('es-CO', { month: 'long', year: 'numeric' });
 
@@ -74,8 +74,8 @@
           <div class="tarjeta-cab"><h2>Stock bajo</h2><a href="#inventario">Ir a inventario</a></div>
           ${bajos.length ? `<div class="tabla-caja"><table class="t">
             <thead><tr><th scope="col" style="width:40%">Producto</th><th scope="col" style="width:24%">Bodega</th><th scope="col" class="num" style="width:12%">Stock</th><th scope="col" class="num" style="width:12%">Mínimo</th><th scope="col" style="width:12%">Estado</th></tr></thead>
-            <tbody>${bajos.slice(0, 12).map(({ p, b, n }) => { const [txt, cls] = window.Vistas.inventario.estado(n, p.stock_minimo); return `<tr><th scope="row">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</th><td>${U.esc(b.nombre.replace('Bodega ', ''))}</td><td class="num">${n}</td><td class="num">${p.stock_minimo}</td><td><span class="estado ${cls}">${txt}</span></td></tr>`; }).join('')}</tbody>
-          </table></div>` : U.sinDatos('Ningún producto está por debajo de su mínimo. Define los mínimos en «Productos y costos».')}
+            <tbody>${bajos.slice(0, 12).map(({ p, b, n, min }) => { const [txt, cls] = window.Vistas.inventario.estado(n, min); return `<tr><th scope="row">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</th><td>${U.esc(b.nombre.replace('Bodega ', ''))}</td><td class="num">${n}</td><td class="num">${min}</td><td><span class="estado ${cls}">${txt}</span></td></tr>`; }).join('')}</tbody>
+          </table></div>` : U.sinDatos('Ningún producto está por debajo de su mínimo. Define los mínimos de cada lugar en «Inventario» › «Editar mínimos».')}
         </section>`;
     }
   };

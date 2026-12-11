@@ -1,7 +1,7 @@
 // Inventario por bodega: stock, entradas, ajustes por conteo, traslados e historial. Funciona sin conexión.
 (function () {
   const V = (window.Vistas = window.Vistas || {});
-  const st = { buscar: '', form: null, pestana: 'stock', movs: null, error: null };
+  const st = { buscar: '', form: null, pestana: 'stock', movs: null, error: null, editarMin: false };
   const TIPO = { entrada: 'Entrada', venta: 'Venta', traslado_salida: 'Traslado (sale)', traslado_entrada: 'Traslado (entra)', ajuste: 'Ajuste', produccion: 'Producción recibida', devolucion: 'Devolución' };
 
   function estado(n, min) {
@@ -52,7 +52,8 @@
         ${!S.online && pend ? `<div class="aviso-offline"><strong>${pend} ${pend === 1 ? 'registro guardado' : 'registros guardados'} en este dispositivo</strong><span>Se suben solos cuando vuelva la señal. Puedes seguir trabajando.</span></div>` : ''}
         <div class="barra">
           ${selectorBodega()}
-          ${U.puede('admin', 'operaciones') && !st.form ? '<button type="button" class="btn btn-secundario" data-accion="nuevo">+ Entrada, conteo o traslado</button>' : ''}
+          <div class="acciones-izq sin-margen">${U.puede('admin', 'operaciones') && !st.form ? '<button type="button" class="btn btn-secundario" data-accion="nuevo">+ Entrada, conteo o traslado</button>' : ''}
+          ${U.puede('admin', 'operaciones') && !st.form && st.pestana === 'stock' && !st.editarMin ? '<button type="button" class="btn btn-borde" data-accion="minimos">Editar mínimos</button>' : ''}</div>
         </div>
         ${st.form ? form() : ''}
         <div class="pildoras pestanas">${U.pildora('pestana', 'stock', st.pestana, 'Stock')}${U.pildora('pestana', 'movs', st.pestana, 'Movimientos')}</div>`;
@@ -67,12 +68,21 @@
           <span class="numero ${m.cantidad < 0 ? 'neg' : ''}">${m.cantidad > 0 ? '+' : ''}${m.cantidad}</span></div>`).join('') || U.sinDatos('No hay movimientos en esta bodega.')}</div>`;
       }
 
+      if (st.editarMin) {
+        return cabeza + `<form data-form="minimos" class="tarjeta-form">
+          <h2>Mínimos en ${U.esc(U.bodega(ui.bodega))}</h2>
+          <p class="ayuda">Cuando el stock de este lugar baje del mínimo, aparece en «Stock bajo». Deja 0 si no quieres alerta.</p>
+          <div class="lista">${S.cache.productos.map((p) => `<label class="fila"><span class="fila-txt"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub">Hay ${S.stockDe(p.id, ui.bodega)}</span></span><input type="number" class="input-min" name="min_${p.id}" min="0" step="1" inputmode="numeric" value="${S.minimoDe(p.id, ui.bodega)}" aria-label="Mínimo de ${U.esc(p.nombre)} ${U.esc(p.presentacion)}"></label>`).join('')}</div>
+          <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cerrar-min">Cancelar</button><button type="submit" class="btn btn-primario">Guardar mínimos</button></div>
+        </form>`;
+      }
+
       return cabeza + `
         <label class="buscar"><span class="sr">Buscar producto</span><input type="search" placeholder="Buscar producto" value="${U.esc(st.buscar)}" data-foco="buscar-inv"></label>
         <div class="lista">${prods.map((p) => {
-          const n = S.stockDe(p.id, ui.bodega); const pe = S.pendienteDe(p.id, ui.bodega); const [txt, cls] = estado(n, p.stock_minimo);
+          const n = S.stockDe(p.id, ui.bodega); const pe = S.pendienteDe(p.id, ui.bodega); const min = S.minimoDe(p.id, ui.bodega); const [txt, cls] = estado(n, min);
           return `<div class="fila">
-            <div class="fila-txt"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub">${pe ? `${pe > 0 ? '+' : ''}${pe} sin subir` : U.esc(p.sku)}${p.stock_minimo ? ` · mínimo ${p.stock_minimo}` : ''}</span></div>
+            <div class="fila-txt"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub">${pe ? `${pe > 0 ? '+' : ''}${pe} sin subir` : U.esc(p.sku)}${min ? ` · mínimo ${min}` : ''}</span></div>
             <span class="numero">${n}</span><span class="estado ${cls}">${txt}</span></div>`; }).join('') || U.sinDatos('No hay productos con ese nombre.')}</div>
         ${guardado ? `<p class="pie-nota">Datos de la nube al ${U.esc(guardado)}</p>` : ''}`;
     },
@@ -82,11 +92,20 @@
       if (d.pestana) { st.pestana = d.pestana; if (d.pestana === 'movs') cargarMovs(); }
       else if (d.accion === 'nuevo') st.form = { tipo: 'entrada' };
       else if (d.accion === 'cancelar') st.form = null;
+      else if (d.accion === 'minimos') { if (!window.Store.online && !window.Store.demo) throw new Error('Necesitas conexión para cambiar los mínimos.'); st.editarMin = true; }
+      else if (d.accion === 'cerrar-min') st.editarMin = false;
       else if (d.tipo) st.form.tipo = d.tipo;
       else return false;
     },
-    submit(nombre, f) {
+    async submit(nombre, f) {
       const S = window.Store; const { ui, toast, U } = window.App;
+      if (nombre === 'minimos') {
+        const filas = S.cache.productos.map((p) => ({ producto_id: p.id, bodega_id: ui.bodega, minimo: Math.max(0, parseInt(f.get('min_' + p.id), 10) || 0) }));
+        await S.enLinea((sb) => sb.from('minimos_bodega').upsert(filas, { onConflict: 'producto_id,bodega_id' }));
+        if (S.demo) { const cc = S.cache; cc.minimos = [...(cc.minimos || []).filter((m) => m.bodega_id !== ui.bodega), ...filas]; S.cache = cc; }
+        st.editarMin = false; toast('Mínimos guardados');
+        return;
+      }
       const producto_id = f.get('producto_id'); const n = parseInt(f.get('cantidad'), 10);
       if (Number.isNaN(n) || n < 0 || (st.form.tipo !== 'ajuste' && n < 1)) throw new Error('Escribe una cantidad válida.');
       const base = { producto_id, lote: f.get('lote'), vence: f.get('vence'), nota: f.get('nota') };

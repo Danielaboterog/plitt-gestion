@@ -36,8 +36,7 @@
             <th scope="col" class="num" style="width:12%">PVP</th>
             ${admin ? '<th scope="col" class="num" style="width:12%">Costo</th><th scope="col" class="num" style="width:11%">Margen</th>' : ''}
             <th scope="col" class="num" style="width:9%">IVA</th>
-            <th scope="col" class="num" style="width:${admin ? 9 : 12}%">Stock</th>
-            <th scope="col" class="num" style="width:${admin ? 9 : 12}%">Mínimo</th>
+            <th scope="col" class="num" style="width:${admin ? 12 : 18}%">Stock total</th>
             ${admin ? '<th scope="col" style="width:8%"><span class="sr">Editar</span></th>' : ''}
           </tr></thead>
           <tbody>${prods.map((p) => { const c = costo(p.id); const m = c ? Number(c.margen_pct) : null; return `<tr>
@@ -46,11 +45,10 @@
             ${admin ? `<td class="num">${c ? U.pesos(c.costo_unitario) : '—'}</td><td class="num"><span class="${m !== null && m < 30 ? 'margen-bajo' : ''}">${m !== null ? m.toLocaleString('es-CO') + '%' : '—'}</span></td>` : ''}
             <td class="num">${Number(p.tasa_iva)}%</td>
             <td class="num">${S.stockTotal(p.id)}</td>
-            <td class="num">${p.stock_minimo || '—'}</td>
             ${admin ? `<td><button type="button" class="btn-texto" data-editar="${p.id}" aria-label="Editar ${U.esc(p.nombre)} ${U.esc(p.presentacion)}">Editar</button></td>` : ''}
           </tr>`; }).join('')}</tbody>
         </table></div>
-        <p class="pie-nota">Margen = (PVP − costo) / PVP. No descuenta comisión de pasarela ni la reserva de IVA. Stock = suma de todas las bodegas.</p>`;
+        <p class="pie-nota">Margen = (PVP − costo) / PVP. No descuenta comisión de pasarela ni la reserva de IVA. Stock total = suma de todos los lugares. Los mínimos de cada lugar se editan en «Inventario».</p>`;
     },
     input(el) { if (el.dataset.foco === 'buscar-prod') st.buscar = el.value; else return false; },
     async click(d) {
@@ -63,17 +61,16 @@
       const p = U.producto(st.editar); const c = (st.costos || []).find((x) => x.producto_id === st.editar);
       const pvp = parseInt(String(f.get('pvp')).replace(/\D/g, ''), 10);
       const costo = parseInt(String(f.get('costo')).replace(/\D/g, ''), 10);
-      const minimo = parseInt(f.get('minimo'), 10) || 0;
       const verificado = f.get('verificado') === 'on';
       const nota = f.get('nota') || null;
       if (!pvp || Number.isNaN(costo)) throw new Error('Revisa el PVP y el costo.');
       if (pvp % 1000 !== 900 && !confirm('La regla de PLITT es que los precios terminen en 900. ¿Guardar de todas formas?')) return;
       const cambioPrecio = !c || c.costo_unitario !== costo || c.pvp !== pvp || c.verificado !== verificado || (c.nota || null) !== nota;
       await S.enLinea((sb) => Promise.all([
-        sb.from('productos').update({ pvp, stock_minimo: minimo }).eq('id', p.id),
+        sb.from('productos').update({ pvp }).eq('id', p.id),
         cambioPrecio ? sb.from('costos_producto').insert({ producto_id: p.id, costo_unitario: costo, pvp, verificado, nota, fuente: 'App PLITT' }) : null
       ]));
-      if (S.demo) { const cc = S.cache; Object.assign(cc.productos.find((x) => x.id === p.id), { pvp, stock_minimo: minimo }); S.cache = cc; if (c) Object.assign(c, { costo_unitario: costo, pvp, verificado, nota, margen_pct: Math.round((pvp - costo) / pvp * 1000) / 10 }); }
+      if (S.demo) { const cc = S.cache; Object.assign(cc.productos.find((x) => x.id === p.id), { pvp }); S.cache = cc; if (c) Object.assign(c, { costo_unitario: costo, pvp, verificado, nota, margen_pct: Math.round((pvp - costo) / pvp * 1000) / 10 }); }
       st.editar = null;
       toast('Producto actualizado');
       if (!S.demo) await cargar();
@@ -95,10 +92,7 @@
         <label class="campo">PVP<input type="text" inputmode="numeric" name="pvp" value="${p.pvp}" required></label>
         <label class="campo">Costo unitario<input type="text" inputmode="numeric" name="costo" value="${c?.costo_unitario ?? ''}" required></label>
       </div>
-      <div class="dos">
-        <label class="campo">Stock mínimo<input type="number" name="minimo" min="0" step="1" value="${p.stock_minimo || 0}"></label>
-        <label class="campo">Nota<input type="text" name="nota" value="${U.esc(c?.nota || '')}" autocomplete="off"></label>
-      </div>
+      <label class="campo">Nota<input type="text" name="nota" value="${U.esc(c?.nota || '')}" autocomplete="off"></label>
       <label class="check"><input type="checkbox" name="verificado"${c?.verificado ? ' checked' : ''}> Costo verificado</label>
       ${st.historial?.length ? `<details class="historial"><summary>Historial de precios (${st.historial.length})</summary><ul>${st.historial.map((h) => `<li>${U.fecha(h.creado_en, false)} · costo ${U.pesos(h.costo_unitario)} · PVP ${U.pesos(h.pvp)}${h.verificado ? ' · verificado' : ''}${h.nota ? ' · ' + U.esc(h.nota) : ''}</li>`).join('')}</ul></details>` : ''}
       <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cerrar">Cancelar</button><button type="submit" class="btn btn-primario">Guardar</button></div>
