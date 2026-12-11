@@ -208,3 +208,4 @@ input:focus, select:focus { border-color: var(--verde); outline: none; }
 .input-min { width: 88px; min-height: 44px; text-align: right; flex: none; }
 .separador { width: 1px; align-self: stretch; background: var(--linea); margin: 0 4px; }
 .marca-tienda { color: var(--uva); font-weight: 600; }
+.linea-op .linea-ancha { grid-column: 1 / -1; margin-top: 0; }

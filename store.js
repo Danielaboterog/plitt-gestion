@@ -76,16 +76,17 @@
       if (this.demo || !this.online) return;
       const s = await this.session();
       if (!s) return;
-      const [perfil, productos, bodegas, stock, minimos] = await Promise.all([
+      const [perfil, productos, bodegas, stock, minimos, recetas] = await Promise.all([
         this.sb.from('perfiles').select('nombre, rol, activo, email').eq('id', s.user.id).maybeSingle(),
         this.sb.from('productos').select('id, sku, nombre, presentacion, tipo, solo_tienda, linea, tasa_iva, pvp, shopify_variant_id').eq('activo', true).order('nombre').order('presentacion'),
         this.sb.from('bodegas').select('id, nombre, orden').eq('activa', true).order('orden').order('nombre'),
         this.sb.from('stock_actual').select('producto_id, bodega_id, stock'),
-        this.sb.from('minimos_bodega').select('producto_id, bodega_id, minimo')
+        this.sb.from('minimos_bodega').select('producto_id, bodega_id, minimo'),
+        this.sb.from('recetas').select('producto_id, insumo_id, cantidad, al_proveedor')
       ]);
-      const err = perfil.error || productos.error || bodegas.error || stock.error || minimos.error;
+      const err = perfil.error || productos.error || bodegas.error || stock.error || minimos.error || recetas.error;
       if (err) throw err;
-      this.cache = { perfil: perfil.data, productos: productos.data, bodegas: bodegas.data, stock: stock.data, minimos: minimos.data, guardado: new Date().toISOString() };
+      this.cache = { perfil: perfil.data, productos: productos.data, bodegas: bodegas.data, stock: stock.data, minimos: minimos.data, recetas: recetas.data, guardado: new Date().toISOString() };
       this.emit();
     },
 
@@ -118,6 +119,15 @@
     },
     // Mínimo de un producto en un lugar (0 = sin mínimo).
     minimoDe(productoId, bodegaId) { return (this.cache.minimos || []).find((m) => m.producto_id === productoId && m.bodega_id === bodegaId)?.minimo ?? 0; },
+    // Receta: insumos que pone PLITT por unidad de un producto.
+    recetaDe(productoId) { return (this.cache.recetas || []).filter((r) => r.producto_id === productoId).map((r) => ({ insumo_id: r.insumo_id, cantidad: Number(r.cantidad), al_proveedor: r.al_proveedor !== false })); },
+    // Insumos para N unidades de varios productos: { insumo_id: cantidad } (redondeado hacia arriba). soloProveedor: solo lo que se entrega al proveedor.
+    insumosPara(items, soloProveedor) {
+      const t = {};
+      items.forEach((i) => this.recetaDe(i.producto_id).filter((r) => !soloProveedor || r.al_proveedor).forEach((r) => { t[r.insumo_id] = (t[r.insumo_id] || 0) + r.cantidad * i.cantidad; }));
+      Object.keys(t).forEach((k) => (t[k] = Math.ceil(t[k] - 1e-9)));
+      return t;
+    },
     stockTotal(productoId) { return this.cache.bodegas.reduce((t, b) => t + this.stockDe(productoId, b.id), 0); },
     pendienteDe(productoId, bodegaId) {
       let d = 0;

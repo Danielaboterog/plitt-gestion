@@ -1,6 +1,6 @@
 // Guarda la app en el dispositivo para que abra sin internet.
 // Los datos (Supabase) no pasan por aquí: los maneja store.js.
-const VERSION = 'plitt-v7';
+const VERSION = 'plitt-v8';
 const ARCHIVOS = [
   './', 'index.html', 'styles.css', 'config.js', 'demo.js', 'store.js', 'app.js', 'vistas/tablero.js', 'vistas/venta.js', 'vistas/ventas.js', 'vistas/inventario.js', 'vistas/productos.js', 'vistas/produccion.js', 'vistas/usuarios.js', 'manifest.webmanifest',
   'vendor/supabase.js', 'fonts/Figtree-Regular.ttf', 'fonts/Figtree-Medium.ttf', 'fonts/Figtree-SemiBold.ttf',
