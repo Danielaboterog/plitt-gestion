@@ -48,8 +48,18 @@
     },
     click(d) {
       const S = window.Store; const { U, ui, toast } = window.App;
-      if (d.canal) v.canal = d.canal;
-      else if (d.pago) { v.forma_pago = d.pago; if (d.pago !== 'transferencia') v.cuenta = null; }
+      // WhatsApp normalmente despacha desde 155A y cobra a la cuenta de Martín (se puede cambiar).
+      if (d.canal) {
+        if (d.canal === v.canal) return;
+        if (d.canal === 'whatsapp') {
+          v.bodegaPrevia = ui.bodega;
+          const b155 = S.cache.bodegas.find((b) => b.nombre.includes('155A'));
+          if (b155) ui.bodega = b155.id;
+          if (v.forma_pago === 'transferencia' && !v.cuenta) v.cuenta = 'martin';
+        } else if (v.bodegaPrevia) { ui.bodega = v.bodegaPrevia; v.bodegaPrevia = null; }
+        v.canal = d.canal;
+      }
+      else if (d.pago) { v.forma_pago = d.pago; if (d.pago !== 'transferencia') v.cuenta = null; else if (v.canal === 'whatsapp' && !v.cuenta) v.cuenta = 'martin'; }
       else if (d.cuenta) v.cuenta = d.cuenta;
       else if (d.mas) v.cant[d.mas] = (v.cant[d.mas] || 0) + 1;
       else if (d.menos) v.cant[d.menos] = Math.max(0, (v.cant[d.menos] || 0) - 1);
@@ -58,7 +68,7 @@
         const total = items.reduce((s, i) => s + i.cantidad * i.precio_unitario, 0);
         S.guardarVenta({ canal: v.canal, forma_pago: v.forma_pago, cuenta_destino: v.cuenta, bodega_id: ui.bodega, cliente: v.cliente.trim(), items });
         toast(`Venta de ${U.pesos(total)} guardada${S.online && !S.demo ? '' : ' en el dispositivo'}`);
-        v = nueva(v.canal);
+        v = { ...nueva(v.canal), bodegaPrevia: v.bodegaPrevia };
       } else return false;
     }
   };
