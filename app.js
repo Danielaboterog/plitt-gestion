@@ -1,0 +1,224 @@
+// Núcleo de la app: sesión, navegación, marco y utilidades. Cada pantalla vive en vistas/*.js.
+(function () {
+  const S = window.Store;
+  const $app = document.getElementById('app');
+
+  const U = {
+    esc: (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+    pesos: (n) => '$' + Math.round(n || 0).toLocaleString('es-CO'),
+    millones: (n) => '$' + (Math.round((n || 0) / 100000) / 10).toLocaleString('es-CO') + ' M',
+    fecha: (iso, conHora = true) => iso ? new Date(iso).toLocaleString('es-CO', conHora ? { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short', year: 'numeric' }) : '—',
+    producto: (id) => S.cache.productos.find((p) => p.id === id),
+    nombreProd: (id) => { const p = U.producto(id); return p ? `${p.nombre} ${p.presentacion}` : 'Producto'; },
+    bodega: (id) => S.cache.bodegas.find((b) => b.id === id)?.nombre ?? '—',
+    CANAL: { shopify: 'Shopify', restaurante: 'Restaurante', whatsapp: 'WhatsApp' },
+    PAGO: { efectivo: 'Efectivo', transferencia: 'Transferencia', pasarela: 'Pasarela web' },
+    ROLES: { admin: 'Admin', operaciones: 'Operaciones', ventas: 'Ventas', lectura: 'Solo lectura' },
+    puede: (...roles) => roles.includes(S.rol),
+    opcion: (attr, val, actual, txt) => `<button type="button" class="opcion${actual === val ? ' activa' : ''}" aria-pressed="${actual === val}" data-${attr}="${U.esc(val)}">${txt}</button>`,
+    pildora: (attr, val, actual, txt) => `<button type="button" class="pildora${actual === val ? ' activa' : ''}" aria-pressed="${actual === val}" data-${attr}="${U.esc(val)}">${txt}</button>`,
+    cargando: '<p class="vacio">Cargando…</p>',
+    sinDatos: (txt) => `<p class="vacio">${txt}</p>`,
+    errorMsg: (e) => {
+      const m = e?.message || String(e);
+      if (/permission|policy|row-level/i.test(m)) return 'Tu perfil no tiene permiso para este cambio.';
+      if (/fetch|network/i.test(m)) return 'Sin conexión con el servidor. Intenta de nuevo.';
+      return m;
+    }
+  };
+
+  const ui = { vista: null, bodega: null };
+
+  const App = {
+    ui, U, vistas: window.Vistas || {},
+    menu() {
+      return [
+        ['tablero', 'Tablero'], ['venta', 'Registrar venta'], ['ventas', 'Ventas'], ['inventario', 'Inventario'],
+        ['productos', 'Productos y costos'], ['produccion', 'Producción'], ['usuarios', 'Usuarios']
+      ].filter(([k]) => App.permitida(k));
+    },
+    permitida(k) { const v = App.vistas[k]; return v && (!v.roles || v.roles.includes(S.rol)); },
+
+    toast(msg, error) {
+      const t = document.getElementById('toast');
+      t.textContent = msg; t.hidden = false; t.classList.toggle('toast-error', !!error);
+      clearTimeout(App.toast.t); App.toast.t = setTimeout(() => (t.hidden = true), error ? 6000 : 3200);
+    },
+
+    selectorBodega() {
+      const bs = S.cache.bodegas;
+      if (!ui.bodega || !bs.find((b) => b.id === ui.bodega)) ui.bodega = bs[0]?.id;
+      return `<div class="pildoras" role="group" aria-label="Bodega">${bs.map((b) => U.pildora('bodega', b.id, ui.bodega, U.esc(b.nombre.replace('Bodega ', '')))).join('')}</div>`;
+    },
+
+    estadoSync() {
+      const n = S.outbox.length;
+      if (S.demo) return `<span class="chip chip-borde">Modo demostración</span>`;
+      if (!S.online) return `<span class="chip chip-borde">Sin conexión${n ? ` · ${n} por subir` : ''}</span>`;
+      if (S.syncing) return `<span class="chip chip-sync"><span class="punto"></span>Sincronizando…</span>`;
+      if (S.ultimoError) return `<button type="button" class="chip chip-error" data-app="ver-error">No se pudo subir${n ? ` · ${n} pendientes` : ''}</button>`;
+      return `<span class="chip chip-sync"><span class="punto"></span>${n ? `${n} por subir` : 'Sincronizado'}</span>`;
+    },
+
+    marco(titulo, contenido) {
+      const p = S.cache.perfil;
+      const enlace = ([k, t]) => `<a href="#${k}" class="nav-item${ui.vista === k ? ' activo' : ''}"${ui.vista === k ? ' aria-current="page"' : ''}>${ui.vista === k ? '<span class="gota" aria-hidden="true"></span>' : ''}${t}</a>`;
+      const menu = App.menu();
+      const movil = menu.filter(([k]) => ['tablero', 'venta', 'inventario'].includes(k));
+      return `
+        <div class="marco">
+          <nav class="lateral" aria-label="Menú principal">
+            <img src="img/logo.svg" alt="PLITT" class="logo">
+            <div class="nav-lista">${menu.map(enlace).join('')}</div>
+            <div class="patron" aria-hidden="true"></div>
+            <div class="usuario">
+              <div class="avatar" aria-hidden="true">${U.esc((p?.nombre || '?')[0].toUpperCase())}</div>
+              <div class="usuario-txt"><span>${U.esc(p?.nombre)}</span><small>${U.esc(U.ROLES[p?.rol] || '')}</small></div>
+              <button type="button" class="btn-texto" data-app="salir">Salir</button>
+            </div>
+          </nav>
+          <main class="contenido">
+            <header class="cabecera">
+              <img src="img/logo.svg" alt="PLITT" class="logo-movil">
+              <h1>${titulo}</h1>
+              <div class="sync">${App.estadoSync()}</div>
+            </header>
+            ${contenido}
+          </main>
+          <nav class="nav-movil" aria-label="Navegación" style="grid-template-columns: repeat(${movil.length + 1}, minmax(0, 1fr))">${movil.map(([k, t]) => enlace([k, t.replace('Registrar venta', 'Venta')])).join('')}${enlace(['mas', 'Más'])}</nav>
+        </div>`;
+    },
+
+    render() {
+      const v = App.vistas[ui.vista];
+      if (!v) return;
+      const activo = document.activeElement;
+      const clave = activo?.dataset?.foco; const pos = activo?.selectionStart;
+      const scroll = window.scrollY;
+      $app.innerHTML = App.marco(v.titulo, v.html());
+      if (clave) { const el = $app.querySelector(`[data-foco="${clave}"]`); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { /* */ } } }
+      window.scrollTo(0, scroll);
+    },
+
+    async route() {
+      if (S.necesitaClave) return vistaClave();
+      const ses = await S.session().catch(() => null);
+      if (!ses) return vistaIngreso();
+      if (!S.cache.perfil && S.online) { try { await S.refresh(); } catch (e) { return vistaIngreso('No se pudieron cargar tus datos: ' + U.errorMsg(e)); } }
+      const p = S.cache.perfil;
+      if (!p) return vistaIngreso(S.online ? 'No se encontró tu perfil.' : 'Sin conexión y sin datos guardados en este dispositivo.');
+      if (!p.activo) return vistaPendiente();
+      const pedida = location.hash.slice(1);
+      const nueva = App.permitida(pedida) ? pedida : (S.rol === 'ventas' ? 'venta' : 'tablero');
+      const cambio = nueva !== ui.vista;
+      ui.vista = nueva;
+      if (location.hash.slice(1) !== nueva) history.replaceState(null, '', '#' + nueva);
+      if (cambio) window.scrollTo(0, 0);
+      App.render();
+      if (cambio) App.vistas[nueva].cargar?.();
+    }
+  };
+  window.App = App;
+
+  // ---------- Pantallas sin marco ----------
+  function vistaIngreso(error, info) {
+    ui.vista = null;
+    $app.innerHTML = `
+      <div class="ingreso">
+        <div class="ingreso-caja">
+          <img src="img/logo.svg" alt="PLITT" class="logo-grande">
+          <h1>Gestión</h1>
+          <form id="form-ingreso" class="form" novalidate>
+            <label>Correo<input type="email" name="email" autocomplete="username" required></label>
+            <label>Contraseña<input type="password" name="password" autocomplete="current-password"></label>
+            ${error ? `<p class="error" role="alert">${U.esc(error)}</p>` : ''}
+            ${info ? `<p class="info" role="status">${U.esc(info)}</p>` : ''}
+            ${!S.online ? `<p class="aviso">Sin conexión. Para entrar la primera vez necesitas internet.</p>` : ''}
+            <button type="submit" class="btn btn-primario">Entrar</button>
+            <button type="button" class="btn-texto" data-ingreso="olvide">Olvidé mi contraseña</button>
+          </form>
+        </div>
+        <div class="ingreso-patron" aria-hidden="true"></div>
+      </div>`;
+    const form = document.getElementById('form-ingreso');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = new FormData(form);
+      if (!f.get('email') || !f.get('password')) return vistaIngreso('Escribe tu correo y tu contraseña.');
+      const btn = form.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Entrando…';
+      try { await S.login(f.get('email').trim(), f.get('password')); App.route(); }
+      catch (err) { vistaIngreso(/invalid/i.test(err.message) ? 'Correo o contraseña incorrectos.' : 'No se pudo entrar: ' + U.errorMsg(err)); }
+    });
+    form.querySelector('[data-ingreso=olvide]').addEventListener('click', async () => {
+      const email = new FormData(form).get('email').trim();
+      if (!email) return vistaIngreso('Escribe tu correo y vuelve a tocar «Olvidé mi contraseña».');
+      try { await S.recordarClave(email); vistaIngreso(null, 'Te enviamos un correo con un enlace para crear una contraseña nueva.'); }
+      catch (err) { vistaIngreso('No se pudo enviar el correo: ' + U.errorMsg(err)); }
+    });
+  }
+
+  function vistaClave(error) {
+    ui.vista = null;
+    $app.innerHTML = `
+      <div class="ingreso"><div class="ingreso-caja">
+        <img src="img/logo.svg" alt="PLITT" class="logo-grande">
+        <h1>Crea tu contraseña</h1>
+        <p class="texto">Mínimo 10 caracteres. Guárdala en tu gestor de contraseñas.</p>
+        <form id="form-clave" class="form" novalidate>
+          <label>Contraseña nueva<input type="password" name="c1" autocomplete="new-password" minlength="10" required></label>
+          <label>Repítela<input type="password" name="c2" autocomplete="new-password" required></label>
+          ${error ? `<p class="error" role="alert">${U.esc(error)}</p>` : ''}
+          <button type="submit" class="btn btn-primario">Guardar contraseña</button>
+        </form>
+      </div><div class="ingreso-patron" aria-hidden="true"></div></div>`;
+    document.getElementById('form-clave').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      if ((f.get('c1') || '').length < 10) return vistaClave('La contraseña debe tener al menos 10 caracteres.');
+      if (f.get('c1') !== f.get('c2')) return vistaClave('Las dos contraseñas no coinciden.');
+      try { await S.ponerClave(f.get('c1')); await S.refresh(); App.toast('Contraseña guardada'); App.route(); }
+      catch (err) { vistaClave('No se pudo guardar: ' + U.errorMsg(err)); }
+    });
+  }
+
+  function vistaPendiente() {
+    ui.vista = null;
+    $app.innerHTML = `
+      <div class="ingreso"><div class="ingreso-caja">
+        <img src="img/logo.svg" alt="PLITT" class="logo-grande">
+        <h1>Cuenta pendiente</h1>
+        <p class="texto">Tu cuenta existe pero todavía no está activa. Pide a un administrador de PLITT que la active y te asigne un perfil.</p>
+        <div class="acciones-izq"><button type="button" class="btn btn-secundario" data-app="reintentar">Ya me activaron</button><button type="button" class="btn btn-borde" data-app="salir">Salir</button></div>
+      </div><div class="ingreso-patron" aria-hidden="true"></div></div>`;
+  }
+
+  // ---------- Eventos: los de la app y luego los de la pantalla actual ----------
+  $app.addEventListener('click', async (e) => {
+    const t = e.target.closest('button'); if (!t) return;
+    const d = t.dataset;
+    if (d.app === 'salir') { if (await S.logout()) { location.hash = ''; vistaIngreso(); } return; }
+    if (d.app === 'reintentar') { try { await S.refresh(); } catch { /* */ } return App.route(); }
+    if (d.app === 'ver-error') return App.toast('No se pudo subir: ' + U.errorMsg({ message: S.ultimoError }), true);
+    if (d.bodega) { ui.bodega = d.bodega; return App.render(); }
+    const v = App.vistas[ui.vista];
+    if (!v?.click) return;
+    try { const r = await v.click(d, t); if (r !== false) App.render(); }
+    catch (err) { App.toast(U.errorMsg(err), true); App.render(); }
+  });
+  $app.addEventListener('input', (e) => { const v = App.vistas[ui.vista]; if (v?.input && v.input(e.target) !== false) App.render(); });
+  $app.addEventListener('change', (e) => { const v = App.vistas[ui.vista]; if (v?.change && v.change(e.target) !== false) App.render(); });
+  $app.addEventListener('submit', async (e) => {
+    const v = App.vistas[ui.vista]; if (!v?.submit || !e.target.dataset.form) return;
+    e.preventDefault();
+    const btn = e.target.querySelector('[type=submit]'); if (btn) btn.disabled = true;
+    try { await v.submit(e.target.dataset.form, new FormData(e.target), e.target); App.render(); }
+    catch (err) { App.toast(U.errorMsg(err), true); if (btn) btn.disabled = false; }
+  });
+
+  addEventListener('hashchange', () => App.route());
+  S.on(() => { if (ui.vista && !document.activeElement?.matches?.('input:not([data-foco]), select, textarea')) App.render(); });
+  S.init();
+  App.route();
+  S.sync();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();

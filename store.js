@@ -1,0 +1,173 @@
+// Datos locales y sincronización.
+// Todo lo que se registra en ventas e inventario va primero a una «bandeja de salida» en el
+// dispositivo y se sube a Supabase cuando hay conexión. Los ids se generan aquí, así que
+// reintentar es seguro: la base ignora un registro que ya recibió.
+// Lo demás (verificar pagos, costos, producción, usuarios) necesita conexión.
+(function () {
+  const K = { cache: 'plitt_cache_v1', outbox: 'plitt_outbox_v1', demo: 'plitt_demo', consultas: 'plitt_consultas_v1' };
+  const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+  const Store = {
+    sb: null, demo: false, online: navigator.onLine, syncing: false, ultimoError: null,
+    necesitaClave: false, listeners: new Set(),
+
+    init() {
+      const url = new URL(location.href);
+      if (url.searchParams.has('demo')) localStorage.setItem(K.demo, '1');
+      if (url.searchParams.has('salir-demo')) [K.demo, K.cache, K.outbox, K.consultas].forEach((k) => localStorage.removeItem(k));
+      if (/type=(invite|recovery)/.test(location.hash)) this.necesitaClave = true;
+      this.demo = localStorage.getItem(K.demo) === '1';
+      if (this.demo) {
+        if (!read(K.cache, null)) write(K.cache, window.PLITT_DEMO.cache());
+      } else {
+        const c = window.PLITT_CONFIG;
+        this.sb = window.supabase.createClient(c.supabaseUrl, c.supabaseKey, {
+          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'plitt_auth' }
+        });
+        this.sb.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') { this.necesitaClave = true; this.emit(); } });
+      }
+      addEventListener('online', () => { this.online = true; this.emit(); this.sync(); });
+      addEventListener('offline', () => { this.online = false; this.emit(); });
+      setInterval(() => this.sync(), 60000);
+    },
+
+    on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
+    emit() { this.listeners.forEach((fn) => fn()); },
+
+    get cache() { return read(K.cache, { productos: [], bodegas: [], stock: [], perfil: null }); },
+    set cache(v) { write(K.cache, v); },
+    get outbox() { return read(K.outbox, []); },
+    set outbox(v) { write(K.outbox, v); this.emit(); },
+    get rol() { return this.cache.perfil?.rol; },
+
+    uuid() { return crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }); },
+
+    // ---------- Sesión ----------
+    async session() {
+      if (this.demo) return { user: { id: 'demo', email: 'demo' } };
+      const { data } = await this.sb.auth.getSession();
+      return data.session;
+    },
+    async login(email, password) {
+      const { error } = await this.sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      await this.refresh();
+    },
+    async recordarClave(email) {
+      const { error } = await this.sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+      if (error) throw error;
+    },
+    async ponerClave(password) {
+      const { error } = await this.sb.auth.updateUser({ password });
+      if (error) throw error;
+      this.necesitaClave = false;
+      history.replaceState(null, '', location.pathname);
+    },
+    async logout() {
+      if (this.outbox.length && !confirm('Hay registros sin subir. Si cierras sesión se pierden. ¿Cerrar de todas formas?')) return false;
+      if (!this.demo) await this.sb.auth.signOut();
+      [K.cache, K.outbox, K.demo, K.consultas].forEach((k) => localStorage.removeItem(k));
+      return true;
+    },
+
+    // ---------- Datos base (se guardan para usar sin conexión) ----------
+    async refresh() {
+      if (this.demo || !this.online) return;
+      const s = await this.session();
+      if (!s) return;
+      const [perfil, productos, bodegas, stock] = await Promise.all([
+        this.sb.from('perfiles').select('nombre, rol, activo, email').eq('id', s.user.id).maybeSingle(),
+        this.sb.from('productos').select('id, sku, nombre, presentacion, linea, tasa_iva, pvp, stock_minimo, shopify_variant_id').eq('activo', true).order('nombre').order('presentacion'),
+        this.sb.from('bodegas').select('id, nombre').eq('activa', true).order('nombre'),
+        this.sb.from('stock_actual').select('producto_id, bodega_id, stock')
+      ]);
+      const err = perfil.error || productos.error || bodegas.error || stock.error;
+      if (err) throw err;
+      this.cache = { perfil: perfil.data, productos: productos.data, bodegas: bodegas.data, stock: stock.data, guardado: new Date().toISOString() };
+      this.emit();
+    },
+
+    // Consultas de cada pantalla: si hay red, se piden y se guardan; si no, se usa la última copia.
+    async consulta(nombre, fn) {
+      const todas = read(K.consultas, {});
+      if (this.demo) return window.PLITT_DEMO.consulta(nombre);
+      if (!this.online) return todas[nombre]?.datos ?? null;
+      const { data, error } = await fn(this.sb);
+      if (error) throw error;
+      todas[nombre] = { datos: data, en: new Date().toISOString() };
+      try { write(K.consultas, todas); } catch { /* sin espacio: se sigue sin copia */ }
+      return data;
+    },
+
+    // Cambios que necesitan conexión (verificar pagos, costos, producción, usuarios).
+    async enLinea(fn) {
+      if (this.demo) return; // en demostración cada pantalla aplica el cambio solo en memoria
+      if (!this.online) throw new Error('Necesitas conexión para este cambio.');
+      const r = await fn(this.sb);
+      const err = Array.isArray(r) ? r.find((x) => x?.error)?.error : r?.error;
+      if (err) throw err;
+      await this.refresh();
+    },
+
+    // Stock = lo último que dijo la nube + lo que está pendiente de subir.
+    stockDe(productoId, bodegaId) {
+      const base = this.cache.stock.find((s) => s.producto_id === productoId && s.bodega_id === bodegaId)?.stock ?? 0;
+      return base + this.pendienteDe(productoId, bodegaId);
+    },
+    stockTotal(productoId) { return this.cache.bodegas.reduce((t, b) => t + this.stockDe(productoId, b.id), 0); },
+    pendienteDe(productoId, bodegaId) {
+      let d = 0;
+      for (const o of this.outbox) {
+        if (o.tipo === 'venta' && o.venta.bodega_id === bodegaId) o.items.forEach((i) => { if (i.producto_id === productoId) d -= i.cantidad; });
+        if (o.tipo === 'movimiento' && o.mov.bodega_id === bodegaId && o.mov.producto_id === productoId) d += o.mov.cantidad;
+      }
+      return d;
+    },
+
+    // ---------- Registro local ----------
+    guardarVenta({ canal, forma_pago, bodega_id, cliente, items }) {
+      const venta = { id: this.uuid(), canal, forma_pago, bodega_id, cliente: cliente || null, hecha_en: new Date().toISOString() };
+      const filas = items.map((i) => ({ id: this.uuid(), venta_id: venta.id, producto_id: i.producto_id, cantidad: i.cantidad, precio_unitario: i.precio_unitario }));
+      this.outbox = [...this.outbox, { tipo: 'venta', venta, items: filas, total: filas.reduce((t, i) => t + i.cantidad * i.precio_unitario, 0) }];
+      this.sync();
+      return venta;
+    },
+    guardarMovimiento(m) {
+      const mov = { id: this.uuid(), producto_id: m.producto_id, bodega_id: m.bodega_id, tipo: m.tipo, cantidad: m.cantidad,
+        lote: m.lote || null, vence: m.vence || null, nota: m.nota || null, op_id: m.op_id || null, hecho_en: new Date().toISOString() };
+      this.outbox = [...this.outbox, { tipo: 'movimiento', mov }];
+      return mov;
+    },
+
+    // ---------- Subida ----------
+    async sync() {
+      if (this.demo || this.syncing || !this.online) return;
+      if (!(await this.session())) return;
+      this.syncing = true; this.emit();
+      try {
+        while (this.outbox.length) {
+          const o = this.outbox[0];
+          if (o.tipo === 'venta') {
+            let r = await this.sb.from('ventas').upsert(o.venta, { onConflict: 'id', ignoreDuplicates: true });
+            if (r.error) throw r.error;
+            r = await this.sb.from('venta_items').upsert(o.items, { onConflict: 'id', ignoreDuplicates: true });
+            if (r.error) throw r.error;
+          } else {
+            const r = await this.sb.from('movimientos').upsert(o.mov, { onConflict: 'id', ignoreDuplicates: true });
+            if (r.error) throw r.error;
+          }
+          this.outbox = this.outbox.slice(1);
+        }
+        await this.refresh();
+        this.ultimoError = null;
+      } catch (e) {
+        this.ultimoError = navigator.onLine ? (e.message || String(e)) : null;
+      } finally {
+        this.syncing = false; this.emit();
+      }
+    }
+  };
+
+  window.Store = Store;
+})();
