@@ -24,6 +24,11 @@
     producto: (id) => S.cache.productos.find((p) => p.id === id),
     nombreProd: (id) => { const p = U.producto(id); return p ? `${p.nombre} ${p.presentacion}` : 'Producto'; },
     bodega: (id) => S.cache.bodegas.find((b) => b.id === id)?.nombre ?? '—',
+    // En la tienda casi todo se paga en efectivo: el precio se cierra al siguiente mil (19.900 → 20.000) para no
+    // devolver monedas, con cualquier forma de pago. Un precio ya cerrado no cambia. Los demás canales cobran el PVP.
+    precioCanal: (p, canal) => (canal === 'restaurante' ? Math.ceil(p.pvp / 1000) * 1000 : p.pvp),
+    // Los productos «solo Tienda» no se venden por los demás canales.
+    seVendeEn: (p, canal) => p.tipo !== 'insumo' && (canal === 'restaurante' || !p.solo_tienda),
     CANAL: { shopify: 'Shopify', restaurante: 'Tienda Restaurante', whatsapp: 'WhatsApp' },
     PAGO: { efectivo: 'Efectivo', transferencia: 'Transferencia', pasarela: 'Pasarela web' },
     CUENTA: { plitt: 'cuenta PLITT', martin: 'cuenta Martín' },
