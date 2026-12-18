@@ -2,7 +2,7 @@
 // Cada cambio de costo o PVP queda como una fila nueva (historial).
 (function () {
   const V = (window.Vistas = window.Vistas || {});
-  const st = { costos: null, error: null, editar: null, nuevo: false, buscar: '', historial: null, pestana: 'producto' };
+  const st = { costos: null, error: null, editar: null, nuevo: false, buscar: '', historial: null, pestana: 'producto', canal: 'todos' };
   const IVA_LINEA = { bienestar: 19, alimentos: 0 };
   const NUEVA = '__nueva__';
   const mayus = (t) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -48,7 +48,9 @@
       const insumos = st.pestana === 'insumo';
       const costo = (id) => (st.costos || []).find((c) => c.producto_id === id);
       const q = st.buscar.trim().toLowerCase();
-      const lista = S.cache.productos.filter((p) => (p.tipo || 'producto') === st.pestana && (!q || (p.nombre + ' ' + p.presentacion + ' ' + p.sku).toLowerCase().includes(q)));
+      const lista = S.cache.productos.filter((p) => (p.tipo || 'producto') === st.pestana && (insumos || st.canal === 'todos' || U.seVendeEn(p, st.canal)) && (!q || (p.nombre + ' ' + p.presentacion + ' ' + p.sku).toLowerCase().includes(q)));
+      const tienda = !insumos && st.canal === 'restaurante';
+      const abierto = st.nuevo || st.editar;
       const sinVerificar = admin && !insumos ? (st.costos || []).filter((c) => !c.verificado && U.producto(c.producto_id)?.tipo !== 'insumo').length : 0;
       const nInsumos = S.cache.productos.filter((p) => p.tipo === 'insumo').length;
       return `
@@ -59,20 +61,21 @@
         ${admin && sinVerificar ? `<div class="aviso-suave">${sinVerificar} costos marcados «por verificar». Al confirmarlos, edítalos y marca «Costo verificado».</div>` : ''}
         ${st.nuevo ? formNuevo() : ''}
         ${st.editar ? formEditar(st.editar, costo(st.editar)) : ''}
-        <label class="buscar"><span class="sr">Buscar</span><input type="search" placeholder="Buscar ${insumos ? 'insumo' : 'producto'}" value="${U.esc(st.buscar)}" data-foco="buscar-prod"></label>
+        ${abierto ? '' : `${insumos ? '' : `<div class="pildoras" role="group" aria-label="Canal" style="margin-bottom:12px">${['todos', 'restaurante', 'whatsapp', 'shopify'].map((c) => U.pildora('canalp', c, st.canal, c === 'todos' ? 'Todos los canales' : U.CANAL[c])).join('')}</div>`}
+        <label class="buscar"><span class="sr">Buscar</span><input type="search" placeholder="Buscar ${insumos ? 'insumo' : 'producto'}" value="${U.esc(st.buscar)}" data-foco="buscar-prod"></label>`}
         ${lista.length ? `<div class="tabla-caja"><table class="t">
           <thead><tr>
             <th scope="col" style="width:${insumos ? (admin ? 52 : 70) : (admin ? 30 : 46)}%">${insumos ? 'Insumo' : 'Producto'}</th>
-            ${insumos ? '' : '<th scope="col" class="num" style="width:12%">PVP</th>'}
+            ${insumos ? '' : '<th scope="col" class="num" style="width:12%">' + (tienda ? 'Precio tienda' : 'PVP') + '</th>'}
             ${admin ? `<th scope="col" class="num" style="width:${insumos ? 18 : 12}%">Costo</th>` : ''}
             ${admin && !insumos ? '<th scope="col" class="num" style="width:11%">Margen</th>' : ''}
             ${insumos ? '' : '<th scope="col" class="num" style="width:9%">IVA</th>'}
             <th scope="col" class="num" style="width:${admin ? (insumos ? 18 : 12) : (insumos ? 30 : 18)}%">Stock total</th>
             ${admin ? `<th scope="col" style="width:${insumos ? 12 : 8}%"><span class="sr">Editar</span></th>` : ''}
           </tr></thead>
-          <tbody>${lista.map((p) => { const c = costo(p.id); const m = c && c.margen_pct !== null ? Number(c.margen_pct) : null; return `<tr>
+          <tbody>${lista.map((p) => { const c = costo(p.id); const pr = insumos ? null : U.precioCanal(p, st.canal); const m = !c || c.margen_pct === null ? null : tienda ? Math.round((pr - c.costo_unitario) / pr * 1000) / 10 : Number(c.margen_pct); return `<tr>
             <th scope="row"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub bloque-sub">${U.esc(p.sku)}${p.solo_tienda ? ' · <span class="marca-tienda">solo Tienda</span>' : ''}${!insumos && S.recetaDe(p.id).length ? ` · ${S.recetaDe(p.id).length} insumos` : ''}${admin && c && !c.verificado ? ' · <span class="marca">por verificar</span>' : ''}</span></th>
-            ${insumos ? '' : `<td class="num">${U.pesos(p.pvp)}</td>`}
+            ${insumos ? '' : `<td class="num">${U.pesos(pr)}</td>`}
             ${admin ? `<td class="num">${c ? pesosCosto(c.costo_unitario) : '—'}</td>` : ''}
             ${admin && !insumos ? `<td class="num"><span class="${m !== null && m < 30 ? 'margen-bajo' : ''}">${m !== null ? m.toLocaleString('es-CO') + '%' : '—'}</span></td>` : ''}
             ${insumos ? '' : `<td class="num">${Number(p.tasa_iva)}%</td>`}
@@ -80,7 +83,7 @@
             ${admin ? `<td><button type="button" class="btn-texto" data-editar="${p.id}" aria-label="Editar ${U.esc(p.nombre)} ${U.esc(p.presentacion)}">Editar</button></td>` : ''}
           </tr>`; }).join('')}</tbody>
         </table></div>` : U.sinDatos(insumos ? 'Todavía no hay insumos. Crea el primero con «+ Nuevo insumo» (empaques, etiquetas, envases…).' : 'No hay productos con ese nombre.')}
-        <p class="pie-nota">${insumos ? 'Los insumos tienen inventario y mínimos como los productos, pero no se venden. Cuando se usan o se entregan a un proveedor, regístralo en Inventario › Salida.' : 'Margen = (PVP − costo) / PVP. No descuenta comisión de pasarela ni la reserva de IVA.'} Stock total = suma de todos los lugares.</p>`;
+        <p class="pie-nota">${insumos ? 'Los insumos tienen inventario y mínimos como los productos, pero no se venden. Cuando se usan o se entregan a un proveedor, regístralo en Inventario › Salida.' : (tienda ? 'Precio tienda = PVP redondeado al siguiente mil. Margen = (precio tienda − costo) / precio tienda.' : 'Margen = (PVP − costo) / PVP.') + ' No descuenta comisión de pasarela ni la reserva de IVA.'} Stock total = suma de todos los lugares.</p>`;
     },
     input(el) { if (el.dataset.foco === 'buscar-prod') st.buscar = el.value; else return false; },
     change(el) {
@@ -102,7 +105,8 @@
       return false;
     },
     async click(d) {
-      if (d.pestana) { st.pestana = d.pestana; st.nuevo = false; st.editar = null; }
+      if (d.canalp) st.canal = d.canalp;
+      else if (d.pestana) { st.pestana = d.pestana; st.nuevo = false; st.editar = null; }
       else if (d.accion === 'nuevo') { st.nuevo = true; st.editar = null; window.scrollTo(0, 0); }
       else if (d.editar) { st.editar = d.editar; st.nuevo = false; st.historial = null; cargarHistorial(d.editar); window.scrollTo(0, 0); }
       else if (d.accion === 'mas-receta') {

@@ -6,9 +6,7 @@
   // Desde dónde sale normalmente cada canal (se puede cambiar en la pantalla).
   const BODEGA_CANAL = { restaurante: 'Tienda Restaurante', whatsapp: '155A' };
   const bodegaDe = (canal) => window.Store.cache.bodegas.find((b) => b.nombre.includes(BODEGA_CANAL[canal]))?.id;
-  // En la tienda casi todo se paga en efectivo: el precio se cierra al siguiente mil (19.900 → 20.000) para no
-  // devolver monedas, con cualquier forma de pago. Un precio ya cerrado no cambia. Los demás canales cobran el PVP.
-  const precioDe = (p) => (v.canal === 'restaurante' ? Math.ceil(p.pvp / 1000) * 1000 : p.pvp);
+  const precioDe = (p) => window.App.U.precioCanal(p, v.canal);
 
   V.venta = {
     titulo: 'Registrar venta',
@@ -17,7 +15,7 @@
     html() {
       const { U, selectorBodega, ui } = window.App; const S = window.Store;
       const q = v.buscar.trim().toLowerCase();
-      const vendibles = S.cache.productos.filter((p) => p.tipo !== 'insumo' && (v.canal === 'restaurante' || !p.solo_tienda));
+      const vendibles = S.cache.productos.filter((p) => U.seVendeEn(p, v.canal));
       const prods = vendibles.filter((p) => !q || (p.nombre + ' ' + p.presentacion + ' ' + p.sku).toLowerCase().includes(q));
       const elegidos = vendibles.filter((p) => v.cant[p.id] > 0);
       const total = elegidos.reduce((t, p) => t + precioDe(p) * v.cant[p.id], 0);
@@ -68,7 +66,7 @@
       else if (d.mas) v.cant[d.mas] = (v.cant[d.mas] || 0) + 1;
       else if (d.menos) v.cant[d.menos] = Math.max(0, (v.cant[d.menos] || 0) - 1);
       else if (d.accion === 'guardar') {
-        const items = S.cache.productos.filter((p) => p.tipo !== 'insumo' && (v.canal === 'restaurante' || !p.solo_tienda) && v.cant[p.id] > 0).map((p) => ({ producto_id: p.id, cantidad: v.cant[p.id], precio_unitario: precioDe(p) }));
+        const items = S.cache.productos.filter((p) => U.seVendeEn(p, v.canal) && v.cant[p.id] > 0).map((p) => ({ producto_id: p.id, cantidad: v.cant[p.id], precio_unitario: precioDe(p) }));
         const total = items.reduce((s, i) => s + i.cantidad * i.precio_unitario, 0);
         S.guardarVenta({ canal: v.canal, forma_pago: v.forma_pago, cuenta_destino: v.cuenta, bodega_id: ui.bodega, cliente: v.cliente.trim(), items });
         toast(`Venta de ${U.pesos(total)} guardada${S.online && !S.demo ? '' : ' en el dispositivo'}`);
