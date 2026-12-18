@@ -4,9 +4,26 @@
 // reintentar es seguro: la base ignora un registro que ya recibió.
 // Lo demás (verificar pagos, costos, producción, usuarios) necesita conexión.
 (function () {
-  const K = { cache: 'plitt_cache_v1', outbox: 'plitt_outbox_v1', demo: 'plitt_demo', consultas: 'plitt_consultas_v1' };
+  // La demostración usa sus propias claves: nunca lee, mezcla ni borra los datos reales.
+  const REAL = { cache: 'plitt_cache_v1', outbox: 'plitt_outbox_v1', consultas: 'plitt_consultas_v1' };
+  const DEMO = { cache: 'plitt_demo_cache', outbox: 'plitt_demo_outbox', consultas: 'plitt_demo_consultas' };
+  const EN_DEMO = 'plitt_en_demo'; // en sessionStorage: solo vale para esta pestaña
+  const MARCA_VIEJA = 'plitt_demo'; // versiones anteriores: demostración en las claves reales
+  let K = REAL;
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+  const borrar = (claves) => Object.values(claves).forEach((k) => localStorage.removeItem(k));
+
+  // Un navegador que quedó en demostración con una versión anterior: se quitan solo los datos de ejemplo.
+  // Los registros reales sin subir se reconocen porque su bodega tiene un id de la base (uuid).
+  function limpiarDemoVieja() {
+    if (localStorage.getItem(MARCA_VIEJA) === null) return;
+    const esReal = (o) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test((o.venta || o.mov)?.bodega_id || '');
+    write(REAL.outbox, read(REAL.outbox, []).filter(esReal));
+    if (read(REAL.cache, null)?.perfil?.email === 'demo') { localStorage.removeItem(REAL.cache); localStorage.removeItem(REAL.consultas); }
+    localStorage.removeItem(MARCA_VIEJA);
+  }
 
   const Store = {
     sb: null, demo: false, online: navigator.onLine, syncing: false, ultimoError: null,
@@ -14,10 +31,12 @@
 
     init() {
       const url = new URL(location.href);
-      if (url.searchParams.has('demo')) localStorage.setItem(K.demo, '1');
-      if (url.searchParams.has('salir-demo')) [K.demo, K.cache, K.outbox, K.consultas].forEach((k) => localStorage.removeItem(k));
+      limpiarDemoVieja();
+      if (url.searchParams.has('demo')) sessionStorage.setItem(EN_DEMO, '1');
+      if (url.searchParams.has('salir-demo')) { sessionStorage.removeItem(EN_DEMO); borrar(DEMO); }
       if (/type=(invite|recovery)/.test(location.hash)) this.necesitaClave = true;
-      this.demo = localStorage.getItem(K.demo) === '1';
+      this.demo = sessionStorage.getItem(EN_DEMO) === '1';
+      K = this.demo ? DEMO : REAL;
       if (this.demo) {
         if (!read(K.cache, null)) write(K.cache, window.PLITT_DEMO.cache());
       } else {
@@ -67,7 +86,8 @@
     async logout() {
       if (this.outbox.length && !confirm('Hay registros sin subir. Si cierras sesión se pierden. ¿Cerrar de todas formas?')) return false;
       if (!this.demo) await this.sb.auth.signOut();
-      [K.cache, K.outbox, K.demo, K.consultas].forEach((k) => localStorage.removeItem(k));
+      borrar(K);
+      if (this.demo) { sessionStorage.removeItem(EN_DEMO); location.replace(location.pathname); return false; }
       return true;
     },
 
