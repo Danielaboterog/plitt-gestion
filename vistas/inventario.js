@@ -31,11 +31,12 @@
     return `<h2 class="h2-sep">Insumos que se descuentan</h2>
       <div class="lista">${receta.map((r) => { const hay = S.stockDe(r.insumo_id, ui.bodega); const q = n ? req[r.insumo_id] : ''; return `<label class="fila">
         <span class="fila-txt"><span class="nombre">${U.esc(U.nombreProd(r.insumo_id))}</span><span class="sub">${r.cantidad.toLocaleString('es-CO')} por unidad · hay ${hay}${n && q > hay ? ' · <strong>no alcanza</strong>' : ''}</span></span>
-        <input type="number" class="input-min" name="ins_${r.insumo_id}" min="0" step="1" inputmode="numeric" value="${q}" aria-label="Cantidad de ${U.esc(U.nombreProd(r.insumo_id))}"></label>`; }).join('')}</div>`;
+        <input type="text" class="input-min" name="ins_${r.insumo_id}" inputmode="numeric" autocomplete="off" value="${q}" aria-label="Cantidad de ${U.esc(U.nombreProd(r.insumo_id))}"></label>`; }).join('')}</div>`;
   }
   function refrescarEmpaque() {
     const box = document.getElementById('insumos-empaque'); if (!box) return;
-    const n = parseInt(document.querySelector('form[data-form=mov] [name=cantidad]')?.value, 10) || 0;
+    let n = 0;
+    try { n = window.App.U.numero(document.querySelector('form[data-form=mov] [name=cantidad]')?.value, 'cantidad') || 0; } catch { /* a medio escribir: se valida al guardar */ }
     box.innerHTML = htmlEmpaque(st.form.producto_id, n);
   }
 
@@ -48,7 +49,7 @@
       <p class="ayuda">${{ empaque: 'Productos que empacamos nosotros: suma el producto y descuenta los insumos de su receta en este mismo lugar. Revisa las cantidades antes de guardar.', entrada: 'Lo que llega a este lugar (compra, proveedor, devolución de cliente). Lo que llega de Eco Granja se recibe desde Producción.', ajuste: 'Escribe cuántas unidades contaste. La app calcula la diferencia con lo que dice el sistema.', traslado: 'Mueve unidades de este lugar a otro.', salida: 'Unidades que se van y no vuelven: insumos usados o entregados a un proveedor (p. ej. Eco Granja), producto dañado, muestras.' }[f.tipo]}</p>
       <label class="campo">Producto o insumo<select name="producto_id" required>${[['producto', 'Productos'], ['insumo', 'Insumos']].filter(([t]) => f.tipo !== 'empaque' || t === 'producto').map(([t, et]) => { const ps = S.cache.productos.filter((p) => (p.tipo || 'producto') === t); return ps.length ? `<optgroup label="${et}">${ps.map((p) => `<option value="${p.id}"${p.id === f.producto_id ? ' selected' : ''}>${U.esc(p.nombre)} ${U.esc(p.presentacion)} · hay ${S.stockDe(p.id, ui.bodega)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>
       <div class="dos">
-        <label class="campo">${f.tipo === 'ajuste' ? 'Unidades contadas' : 'Cantidad'}<input type="number" name="cantidad" inputmode="numeric" step="1" min="${f.tipo === 'ajuste' ? 0 : 1}" required></label>
+        <label class="campo">${f.tipo === 'ajuste' ? 'Unidades contadas' : 'Cantidad'}<input type="text" name="cantidad" inputmode="numeric" autocomplete="off" required></label>
         ${f.tipo === 'traslado' ? `<label class="campo">Hacia<select name="destino">${otras.map((b) => `<option value="${b.id}">${U.esc(b.nombre)}</option>`).join('')}</select></label>` : `<label class="campo">Lote<input type="text" name="lote" autocomplete="off"></label>`}
       </div>
       ${f.tipo === 'empaque' ? `<div id="insumos-empaque">${htmlEmpaque(f.producto_id, 0)}</div>` : ''}
@@ -91,7 +92,7 @@
         return cabeza + `<form data-form="minimos" class="tarjeta-form">
           <h2>Mínimos en ${U.esc(U.bodega(ui.bodega))}</h2>
           <p class="ayuda">Cuando el stock de este lugar baje del mínimo, aparece en «Stock bajo». Deja 0 si no quieres alerta.</p>
-          <div class="lista">${S.cache.productos.filter(deClase).map((p) => `<label class="fila"><span class="fila-txt"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub">Hay ${S.stockDe(p.id, ui.bodega)}</span></span><input type="number" class="input-min" name="min_${p.id}" min="0" step="1" inputmode="numeric" value="${S.minimoDe(p.id, ui.bodega)}" aria-label="Mínimo de ${U.esc(p.nombre)} ${U.esc(p.presentacion)}"></label>`).join('')}</div>
+          <div class="lista">${S.cache.productos.filter(deClase).map((p) => `<label class="fila"><span class="fila-txt"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub">Hay ${S.stockDe(p.id, ui.bodega)}</span></span><input type="text" class="input-min" name="min_${p.id}" inputmode="numeric" autocomplete="off" value="${S.minimoDe(p.id, ui.bodega)}" aria-label="Mínimo de ${U.esc(p.nombre)} ${U.esc(p.presentacion)}"></label>`).join('')}</div>
           <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cerrar-min">Cancelar</button><button type="submit" class="btn btn-primario">Guardar mínimos</button></div>
         </form>`;
       }
@@ -128,21 +129,21 @@
     async submit(nombre, f) {
       const S = window.Store; const { ui, toast, U } = window.App;
       if (nombre === 'minimos') {
-        const filas = S.cache.productos.filter(deClase).map((p) => ({ producto_id: p.id, bodega_id: ui.bodega, minimo: Math.max(0, parseInt(f.get('min_' + p.id), 10) || 0) }));
+        const filas = S.cache.productos.filter(deClase).map((p) => ({ producto_id: p.id, bodega_id: ui.bodega, minimo: U.numero(f.get('min_' + p.id), `mínimo de ${p.nombre}`) || 0 }));
         await S.enLinea((sb) => sb.from('minimos_bodega').upsert(filas, { onConflict: 'producto_id,bodega_id' }));
         if (S.demo) { const cc = S.cache; cc.minimos = [...(cc.minimos || []).filter((m) => m.bodega_id !== ui.bodega), ...filas]; S.cache = cc; }
         st.editarMin = false; toast('Mínimos guardados');
         return;
       }
-      const producto_id = f.get('producto_id'); const n = parseInt(f.get('cantidad'), 10);
-      if (Number.isNaN(n) || n < 0 || (st.form.tipo !== 'ajuste' && n < 1)) throw new Error('Escribe una cantidad válida.');
+      const producto_id = f.get('producto_id'); const n = U.numero(f.get('cantidad'), 'cantidad');
+      if (n === null || (st.form.tipo !== 'ajuste' && n < 1)) throw new Error('Escribe una cantidad válida.');
       const base = { producto_id, lote: f.get('lote'), vence: f.get('vence'), nota: f.get('nota') };
       if (st.form.tipo === 'entrada') {
         S.guardarMovimiento({ ...base, bodega_id: ui.bodega, tipo: 'entrada', cantidad: n });
         toast(`Entrada de ${n} guardada`);
       } else if (st.form.tipo === 'empaque') {
         const usos = [];
-        for (const [k, v] of f.entries()) if (k.startsWith('ins_')) { const q = parseInt(v, 10) || 0; if (q > 0) usos.push({ insumo_id: k.slice(4), q }); }
+        for (const [k, v] of f.entries()) if (k.startsWith('ins_')) { const q = U.numero(v, U.nombreProd(k.slice(4))) || 0; if (q > 0) usos.push({ insumo_id: k.slice(4), q }); }
         const faltan = usos.filter((u) => u.q > S.stockDe(u.insumo_id, ui.bodega)).map((u) => U.nombreProd(u.insumo_id));
         if (faltan.length && !confirm(`Según la app no alcanza: ${faltan.join(', ')}. ¿Guardar de todas formas? (Quizá falta registrar una entrada de insumos.)`)) return;
         const nombre = U.nombreProd(producto_id);

@@ -28,16 +28,8 @@
     window.App.render();
   }
 
-  // Lee pesos como se escriben en Colombia. Si tras el último punto o coma hay 1 o 2 cifras, son decimales
-  // (783,5); si hay 3, es separador de miles (19.900). Vacío = null; si no se entiende, avisa en vez de adivinar.
-  function numero(v, campo = 'valor') {
-    const t = String(v ?? '').replace(/[$\s]/g, '');
-    if (!t) return null;
-    const m = t.match(/^(\d{1,3}(?:([.,])\d{3})(?:\2\d{3})*|\d+)(?:([.,])(\d{1,2}))?$/);
-    if (!m || (m[2] && m[2] === m[3])) throw new Error(`No entiendo el ${campo} «${v}». Escríbelo así: 19900 o 783,5.`);
-    return Number(m[1].replace(/[.,]/g, '') + (m[4] ? '.' + m[4] : ''));
-  }
-  const precio = (v) => { const n = numero(v, 'PVP'); if (n !== null && !Number.isInteger(n)) throw new Error('El PVP va sin decimales.'); return n; };
+  const leerCosto = (v) => window.App.U.numero(v, 'costo', 2);
+  const precio = (v) => window.App.U.numero(v, 'PVP');
   const pesosCosto = (n) => '$' + Number(n || 0).toLocaleString('es-CO', { maximumFractionDigits: 2 });
   const filaCosto = (producto_id, costo_unitario, pvp) => ({ producto_id, costo_unitario, pvp, verificado: false, nota: 'Creado en la app', fuente: 'App PLITT' });
   // Código automático si no se escribe uno: letras del nombre + número corto.
@@ -126,7 +118,7 @@
       const p = U.producto(st.editar); const c = (st.costos || []).find((x) => x.producto_id === st.editar);
       const insumo = p.tipo === 'insumo';
       const pvp = insumo ? null : precio(f.get('pvp'));
-      const costo = numero(f.get('costo'), 'costo');
+      const costo = leerCosto(f.get('costo'));
       const verificado = f.get('verificado') === 'on';
       const nota = f.get('nota') || null;
       const cambios = { nombre: f.get('nombre').trim() || p.nombre, presentacion: f.get('presentacion').trim() };
@@ -179,7 +171,7 @@
     if (!insumo && !pvp) throw new Error('Escribe el precio de venta (PVP).');
     if (!insumo && pvp % 1000 !== 900 && !confirm('La regla de PLITT es que los precios terminen en 900. ¿Crear de todas formas?')) return;
     if (!insumo && !f.get('tasa_iva')) throw new Error('Elige el IVA del producto.');
-    const costo = numero(f.get('costo'), 'costo');
+    const costo = leerCosto(f.get('costo'));
     const sku = (f.get('sku') || '').trim().toUpperCase() || skuAuto(insumo ? 'insumo' : 'producto', nombre);
     const fila = {
       id: S.uuid(), sku, nombre, presentacion, tipo: insumo ? 'insumo' : 'producto',
@@ -254,7 +246,7 @@
     const productos = S.cache.productos.filter((x) => x.tipo !== 'insumo' && x.id !== st.editar);
     return `<div class="linea-op">
       <label class="campo"><span class="sr">Insumo ${i + 1}</span><select name="rins_${i}"><option value="">— Insumo —</option><option value="${NUEVA}">+ Nuevo insumo…</option><optgroup label="Insumos">${insumos.map(opc).join('')}</optgroup><optgroup label="Productos terminados (p. ej. para kits)">${productos.map(opc).join('')}</optgroup></select></label>
-      <label class="campo"><span class="sr">Cantidad por unidad ${i + 1}</span><input type="number" name="rcant_${i}" min="0" step="any" inputmode="decimal" placeholder="Por unidad" value="${r?.cantidad ?? ''}"></label>
+      <label class="campo"><span class="sr">Cantidad por unidad ${i + 1}</span><input type="text" name="rcant_${i}" inputmode="decimal" autocomplete="off" placeholder="Por unidad" value="${U.paraCampo(r?.cantidad)}"></label>
       <label class="campo linea-ancha"><span class="sr">Quién lo pone ${i + 1}</span><select name="rprov_${i}"><option value="1"${r?.al_proveedor === false ? '' : ' selected'}>Se le entrega al proveedor (y se usa al empacar)</option><option value="0"${r?.al_proveedor === false ? ' selected' : ''}>Solo cuando empacamos nosotros (el proveedor pone el suyo)</option></select></label>
       <div class="linea-ancha caja-insumo-nuevo" style="display:none"><div class="dos">
         <label class="campo">Nombre del insumo nuevo<input type="text" name="rnom_${i}" maxlength="80" autocomplete="off" placeholder="Ej.: Tapa dorada"></label>
@@ -277,12 +269,12 @@
     const limpio = (v) => String(v || '').trim().replace(/\s+/g, ' ');
     const clave = (x) => sinTildes(limpio(x.nombre) + '|' + limpio(x.presentacion));
     for (let i = 0; i < 60; i++) {
-      let id = f.get('rins_' + i); const c = parseFloat(String(f.get('rcant_' + i) || '').replace(',', '.'));
+      let id = f.get('rins_' + i); const c = id ? window.App.U.numero(f.get('rcant_' + i), 'cantidad por unidad', 3) : null;
       if (id === NUEVA) {
         const nombre = limpio(f.get('rnom_' + i)); const presentacion = limpio(f.get('rdes_' + i));
         if (!nombre) throw new Error('Escribe el nombre del insumo nuevo.');
         if (!(c > 0)) throw new Error(`Escribe cuánto «${nombre}» lleva cada unidad.`);
-        const costo = numero(f.get('rcos_' + i), 'costo');
+        const costo = leerCosto(f.get('rcos_' + i));
         // Si ya existe uno con el mismo nombre y medida, se usa ese en vez de duplicarlo.
         let x = [...S.cache.productos.filter((p) => p.tipo === 'insumo'), ...nuevos].find((p) => clave(p) === clave({ nombre, presentacion }));
         if (!x) {
@@ -310,7 +302,7 @@
       </div>
       <div class="dos">
         ${insumo ? '' : `<label class="campo">PVP<input type="text" inputmode="numeric" name="pvp" value="${p.pvp}" required></label>`}
-        <label class="campo">Costo unitario<input type="text" inputmode="decimal" name="costo" value="${String(c?.costo_unitario ?? '').replace('.', ',')}"${c ? ' required' : ''}></label>
+        <label class="campo">Costo unitario<input type="text" inputmode="decimal" name="costo" value="${U.paraCampo(c?.costo_unitario)}"${c ? ' required' : ''}></label>
       </div>
       <label class="campo">Nota del costo<input type="text" name="nota" value="${U.esc(c?.nota || '')}" autocomplete="off"></label>
       <label class="check"><input type="checkbox" name="verificado"${c?.verificado ? ' checked' : ''}> Costo verificado</label>

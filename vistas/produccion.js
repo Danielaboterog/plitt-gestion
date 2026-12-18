@@ -31,7 +31,7 @@
     const { U } = window.App; const S = window.Store;
     return `<div class="linea-op">
       <label class="campo"><span class="sr">Producto ${i + 1}</span><select name="prod_${i}"><option value="">— Producto —</option>${S.cache.productos.filter((p) => p.tipo !== 'insumo').map((p) => `<option value="${p.id}"${item?.producto_id === p.id ? ' selected' : ''}>${U.esc(p.nombre)} ${U.esc(p.presentacion)}</option>`).join('')}</select></label>
-      <label class="campo"><span class="sr">Cantidad ${i + 1}</span><input type="number" name="cant_${i}" min="0" step="1" placeholder="Cantidad" value="${item?.cantidad ?? ''}"></label>
+      <label class="campo"><span class="sr">Cantidad ${i + 1}</span><input type="text" name="cant_${i}" inputmode="numeric" autocomplete="off" placeholder="Cantidad" value="${item?.cantidad ?? ''}"></label>
     </div>`;
   }
 
@@ -94,7 +94,7 @@
       <label class="campo">Salen de<select name="bodega">${S.cache.bodegas.map((b) => `<option value="${b.id}"${b.id === principal ? ' selected' : ''}>${U.esc(b.nombre)}</option>`).join('')}</select></label>
       ${ids.length ? `<div class="lista">${ids.map((id) => `<label class="fila">
         <span class="fila-txt"><span class="nombre">${U.esc(U.nombreProd(id))}</span><span class="sub">Se necesitan ${req[id]} · hay ${S.stockTotal(id)} en total</span></span>
-        <input type="number" class="input-min" name="ins_${id}" min="0" step="1" inputmode="numeric" value="${req[id]}" aria-label="Entregadas de ${U.esc(U.nombreProd(id))}"></label>`).join('')}</div>`
+        <input type="text" class="input-min" name="ins_${id}" inputmode="numeric" autocomplete="off" value="${req[id]}" aria-label="Entregadas de ${U.esc(U.nombreProd(id))}"></label>`).join('')}</div>`
       : '<p class="aviso-suave">Los productos de esta orden no tienen insumos definidos, o la orden no tiene productos. Puedes definirlos en «Productos e insumos» › Editar, o continuar sin descontar nada.</p>'}
       <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cerrar">Cancelar</button><button type="submit" class="btn btn-primario">Guardar entrega</button></div>
     </form>`;
@@ -103,7 +103,7 @@
   function lineas(f) {
     const out = [];
     for (let i = 0; i < 40; i++) {
-      const p = f.get('prod_' + i); const c = parseInt(f.get('cant_' + i), 10);
+      const p = f.get('prod_' + i); const c = p ? window.App.U.numero(f.get('cant_' + i), 'cantidad') : null;
       if (p && c > 0) out.push({ producto_id: p, cantidad: c });
     }
     return out;
@@ -164,10 +164,10 @@
     },
     async submit(nombre, f) {
       const S = window.Store; const { toast } = window.App;
-      const num = (k) => { const n = parseInt(String(f.get(k) || '').replace(/\D/g, ''), 10); return Number.isNaN(n) ? null : n; };
+      const num = (k, campo) => window.App.U.numero(f.get(k), campo);
       if (nombre === 'nueva') {
-        const valor = num('valor');
-        const fila = { codigo: f.get('codigo').trim(), proveedor: f.get('proveedor').trim(), estado: 'borrador', valor_antes_iva: valor, anticipo: num('anticipo') ?? (valor ? Math.round(valor / 2) : null), fecha_orden: f.get('fecha') || null, entrega_estimada: f.get('entrega') || null, nota: f.get('nota') || null };
+        const valor = num('valor', 'valor antes de IVA');
+        const fila = { codigo: f.get('codigo').trim(), proveedor: f.get('proveedor').trim(), estado: 'borrador', valor_antes_iva: valor, anticipo: num('anticipo', 'anticipo') ?? (valor ? Math.round(valor / 2) : null), fecha_orden: f.get('fecha') || null, entrega_estimada: f.get('entrega') || null, nota: f.get('nota') || null };
         const items = lineas(f);
         if (S.demo) { st.lista.unshift({ id: 'op' + Date.now(), ...fila, op_items: items }); }
         else await S.enLinea(async (sb) => {
@@ -180,7 +180,7 @@
         const o = st.lista.find((x) => x.id === st.entregar); const { U } = window.App;
         const bodega = f.get('bodega');
         const usos = [];
-        for (const [k, v] of f.entries()) if (k.startsWith('ins_')) { const q = parseInt(v, 10) || 0; if (q > 0) usos.push({ insumo_id: k.slice(4), q }); }
+        for (const [k, v] of f.entries()) if (k.startsWith('ins_')) { const q = U.numero(v, U.nombreProd(k.slice(4))) || 0; if (q > 0) usos.push({ insumo_id: k.slice(4), q }); }
         const faltan = usos.filter((u) => u.q > S.stockDe(u.insumo_id, bodega)).map((u) => U.nombreProd(u.insumo_id));
         if (faltan.length && !confirm(`Según la app no alcanza en ${U.bodega(bodega)}: ${faltan.join(', ')}. ¿Guardar de todas formas?`)) return;
         await S.enLinea((sb) => sb.from('ordenes_produccion').update({ estado: 'insumos_entregados' }).eq('id', o.id));
