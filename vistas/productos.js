@@ -4,6 +4,19 @@
   const V = (window.Vistas = window.Vistas || {});
   const st = { costos: null, error: null, editar: null, nuevo: false, buscar: '', historial: null, pestana: 'producto' };
   const IVA_LINEA = { bienestar: 19, alimentos: 0 };
+  const NUEVA = '__nueva__';
+  const mayus = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  const sinTildes = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  // Líneas disponibles: las dos de base más las que ya usan los productos.
+  const lineas = () => [...new Set(['bienestar', 'alimentos', ...window.Store.cache.productos.filter((p) => p.tipo !== 'insumo' && p.linea).map((p) => p.linea)])];
+  // Línea elegida o nueva. Si la nueva ya existe (aunque cambien tildes o mayúsculas), usa la existente.
+  function leerLinea(f) {
+    if (f.get('linea') !== NUEVA) return f.get('linea');
+    const t = (f.get('linea_nueva') || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    if (t.length < 2) throw new Error('Escribe el nombre de la línea nueva.');
+    if (sinTildes(t) === 'insumo' || sinTildes(t) === 'insumos') throw new Error('«Insumos» no es una línea de producto: créalo en la pestaña «Insumos».');
+    return lineas().find((l) => sinTildes(l) === sinTildes(t)) || t;
+  }
 
   async function cargar() {
     const S = window.Store;
@@ -67,7 +80,14 @@
     input(el) { if (el.dataset.foco === 'buscar-prod') st.buscar = el.value; else return false; },
     change(el) {
       // Al elegir la línea se propone el IVA (se puede cambiar).
-      if (el.name === 'linea') { const iva = el.form.querySelector('[name=tasa_iva]'); if (iva) iva.value = IVA_LINEA[el.value]; }
+      if (el.name === 'linea') {
+        const nueva = el.value === NUEVA;
+        const caja = el.form.querySelector('#caja-linea-nueva'); const campo = caja.querySelector('input');
+        caja.style.display = nueva ? '' : 'none'; campo.required = nueva;
+        if (nueva) campo.focus(); else campo.value = '';
+        // En una línea sin IVA conocido no se propone ninguno: hay que elegirlo.
+        el.form.querySelector('[name=tasa_iva]').value = IVA_LINEA[el.value] ?? '';
+      }
       return false;
     },
     async click(d) {
@@ -126,11 +146,12 @@
     const pvp = insumo ? null : numero(f.get('pvp'));
     if (!insumo && !pvp) throw new Error('Escribe el precio de venta (PVP).');
     if (!insumo && pvp % 1000 !== 900 && !confirm('La regla de PLITT es que los precios terminen en 900. ¿Crear de todas formas?')) return;
+    if (!insumo && !f.get('tasa_iva')) throw new Error('Elige el IVA del producto.');
     const costo = numero(f.get('costo'));
     const sku = (f.get('sku') || '').trim().toUpperCase() || skuAuto(insumo ? 'insumo' : 'producto', nombre);
     const fila = {
       id: S.uuid(), sku, nombre, presentacion, tipo: insumo ? 'insumo' : 'producto',
-      linea: insumo ? 'insumo' : f.get('linea'), tasa_iva: insumo ? 19 : Number(f.get('tasa_iva')), pvp,
+      linea: insumo ? 'insumo' : leerLinea(f), tasa_iva: insumo ? 19 : Number(f.get('tasa_iva')), pvp,
       solo_tienda: !insumo && f.get('solo_tienda') === 'on'
     };
     if (S.cache.productos.some((p) => p.sku === sku)) throw new Error(`Ya existe un artículo con el código ${sku}.`);
@@ -156,6 +177,7 @@
   }
 
   function formNuevo() {
+    const { U } = window.App;
     const insumo = st.pestana === 'insumo';
     return `<form class="tarjeta-form" data-form="nuevo">
       <h2>Nuevo ${insumo ? 'insumo' : 'producto'}</h2>
@@ -164,9 +186,10 @@
         <label class="campo">${insumo ? 'Descripción o medida' : 'Presentación'}<input type="text" name="presentacion" autocomplete="off" placeholder="${insumo ? 'Ej.: 5 ml, caja x 100' : 'Ej.: 250 g'}"></label>
       </div>
       ${insumo ? '' : `<div class="dos">
-        <label class="campo">Línea<select name="linea"><option value="bienestar">Bienestar</option><option value="alimentos">Alimentos</option></select></label>
-        <label class="campo">IVA<select name="tasa_iva"><option value="19">19%</option><option value="5">5%</option><option value="0">0% / exento</option></select></label>
+        <label class="campo">Línea<select name="linea">${lineas().map((l) => `<option value="${U.esc(l)}">${U.esc(mayus(l))}</option>`).join('')}<option value="${NUEVA}">+ Nueva línea…</option></select></label>
+        <label class="campo">IVA<select name="tasa_iva" required><option value="" disabled>Elige el IVA</option><option value="19" selected>19%</option><option value="5">5%</option><option value="0">0% / exento</option></select></label>
       </div>
+      <div id="caja-linea-nueva" style="display:none"><label class="campo">Nombre de la línea nueva<input type="text" name="linea_nueva" maxlength="40" autocomplete="off" placeholder="Ej.: Accesorios"></label></div>
       <p class="ayuda">Confirma el IVA con el contador si no estás seguro: afecta la reserva de IVA.</p>`}
       <div class="dos">
         ${insumo ? '' : '<label class="campo">PVP<input type="text" inputmode="numeric" name="pvp" required placeholder="Ej.: 19900"></label>'}
