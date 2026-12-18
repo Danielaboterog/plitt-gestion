@@ -6,6 +6,19 @@
   const U = {
     esc: (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
     pesos: (n) => '$' + Math.round(n || 0).toLocaleString('es-CO'),
+    // Lee un número escrito a mano: la coma separa decimales y el punto separa miles (el punto se puede omitir).
+    // Vacío = null. Si está mal escrito, avisa en vez de adivinar.
+    numero(v, campo = 'valor', decimales = 0) {
+      const t = String(v ?? '').replace(/[$\s]/g, '');
+      if (!t) return null;
+      const m = t.match(/^([1-9]\d{0,2}(?:\.\d{3})+|\d+)(?:,(\d+))?$/);
+      if (!m) throw new Error(`No entiendo «${v}» en ${campo}. Usa la coma para decimales y el punto solo para miles: 25.300${decimales ? ' o 783,5' : ''}.`);
+      const dec = (m[2] || '').replace(/0+$/, '');
+      if (dec.length > decimales) throw new Error(`«${v}» en ${campo}: ${decimales ? `máximo ${decimales} decimales` : 'va sin decimales'}. La coma es para decimales; para miles usa el punto o nada.`);
+      return Number(m[1].replace(/\./g, '') + (dec ? '.' + dec : ''));
+    },
+    // Número guardado → texto para un campo editable (coma decimal).
+    paraCampo: (n) => String(n ?? '').replace('.', ','),
     millones: (n) => '$' + (Math.round((n || 0) / 100000) / 10).toLocaleString('es-CO') + ' M',
     fecha: (iso, conHora = true) => iso ? new Date(iso).toLocaleString('es-CO', conHora ? { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short', year: 'numeric' }) : '—',
     producto: (id) => S.cache.productos.find((p) => p.id === id),
