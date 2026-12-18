@@ -85,7 +85,7 @@
     },
     async logout() {
       if (this.outbox.length && !confirm('Hay registros sin subir. Si cierras sesión se pierden. ¿Cerrar de todas formas?')) return false;
-      if (!this.demo) await this.sb.auth.signOut();
+      if (!this.demo) await this.sb.auth.signOut({ scope: 'local' }); // solo este dispositivo; los demás siguen con su sesión
       borrar(K);
       if (this.demo) { sessionStorage.removeItem(EN_DEMO); location.replace(location.pathname); return false; }
       return true;

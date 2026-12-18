@@ -1,6 +1,6 @@
 // Guarda la app en el dispositivo para que abra sin internet.
 // Los datos (Supabase) no pasan por aquí: los maneja store.js.
-const VERSION = 'plitt-v17';
+const VERSION = 'plitt-v19';
 const ARCHIVOS = [
   './', 'index.html', 'styles.css', 'config.js', 'demo.js', 'store.js', 'app.js', 'vistas/tablero.js', 'vistas/venta.js', 'vistas/ventas.js', 'vistas/inventario.js', 'vistas/productos.js', 'vistas/produccion.js', 'vistas/usuarios.js', 'manifest.webmanifest',
   'vendor/supabase.js', 'fonts/Figtree-Regular.ttf', 'fonts/Figtree-Medium.ttf', 'fonts/Figtree-SemiBold.ttf',
@@ -8,7 +8,7 @@ const ARCHIVOS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS.map((a) => new Request(a, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

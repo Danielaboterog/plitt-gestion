@@ -239,5 +239,22 @@
   S.init();
   App.route();
   S.sync();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+  // ---------- Versiones nuevas ----------
+  // Una app abierta en segundo plano no se recarga sola: se busca versión nueva al volver a ella y cada 10 minutos.
+  // Cuando llega, se avisa; no se recarga sin permiso para no borrar una venta o un formulario a medias.
+  if ('serviceWorker' in navigator) {
+    const aviso = document.getElementById('aviso-version');
+    const leerVersion = () => fetch('sw.js', { cache: 'no-cache' }).then((r) => r.text()).then((t) => t.match(/VERSION = '([^']+)'/)?.[1]).catch(() => null);
+    // Versión con la que se abrió esta pantalla: si al abrir ya se cargó la nueva, no hay nada que avisar.
+    const abierta = leerVersion();
+    navigator.serviceWorker.addEventListener('controllerchange', async () => { const [antes, ahora] = [await abierta, await leerVersion()]; if (ahora && antes !== ahora) aviso.hidden = false; });
+    aviso.querySelector('button').addEventListener('click', () => location.reload());
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      let ultima = Date.now();
+      const buscar = () => { if (document.visibilityState === 'hidden' || !navigator.onLine || Date.now() - ultima < 30000) return; ultima = Date.now(); reg.update().catch(() => {}); };
+      document.addEventListener('visibilitychange', buscar);
+      setInterval(buscar, 600000);
+    }).catch(() => {});
+  }
 })();

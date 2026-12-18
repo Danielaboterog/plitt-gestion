@@ -123,6 +123,10 @@ input:focus, select:focus { border-color: var(--verde); outline: none; }
 #toast { position: fixed; left: 50%; bottom: calc(150px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--verde); color: var(--beige); padding: 12px 20px; border-radius: 22px; font-size: 14px; font-weight: 500; z-index: 10; max-width: calc(100% - 32px); }
 @media (min-width: 761px) { #toast { bottom: 32px; } }
 
+#aviso-version { position: sticky; top: 0; z-index: 9; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--turquesa-claro); border-bottom: 1px solid var(--linea); font-size: 14px; }
+#aviso-version[hidden] { display: none; }
+#aviso-version .btn { flex: none; }
+
 /* ---- Módulos completos ---- */
 .contenido { max-width: 1080px; }
 .info { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--turquesa-claro); font-size: 14px; }
