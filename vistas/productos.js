@@ -28,7 +28,18 @@
     window.App.render();
   }
 
-  const numero = (v) => { const n = parseInt(String(v ?? '').replace(/\D/g, ''), 10); return Number.isNaN(n) ? null : n; };
+  // Lee pesos como se escriben en Colombia. Si tras el último punto o coma hay 1 o 2 cifras, son decimales
+  // (783,5); si hay 3, es separador de miles (19.900). Vacío = null; si no se entiende, avisa en vez de adivinar.
+  function numero(v, campo = 'valor') {
+    const t = String(v ?? '').replace(/[$\s]/g, '');
+    if (!t) return null;
+    const m = t.match(/^(\d{1,3}(?:([.,])\d{3})(?:\2\d{3})*|\d+)(?:([.,])(\d{1,2}))?$/);
+    if (!m || (m[2] && m[2] === m[3])) throw new Error(`No entiendo el ${campo} «${v}». Escríbelo así: 19900 o 783,5.`);
+    return Number(m[1].replace(/[.,]/g, '') + (m[4] ? '.' + m[4] : ''));
+  }
+  const precio = (v) => { const n = numero(v, 'PVP'); if (n !== null && !Number.isInteger(n)) throw new Error('El PVP va sin decimales.'); return n; };
+  const pesosCosto = (n) => '$' + Number(n || 0).toLocaleString('es-CO', { maximumFractionDigits: 2 });
+  const filaCosto = (producto_id, costo_unitario, pvp) => ({ producto_id, costo_unitario, pvp, verificado: false, nota: 'Creado en la app', fuente: 'App PLITT' });
   // Código automático si no se escribe uno: letras del nombre + número corto.
   const skuAuto = (tipo, nombre) => (tipo === 'insumo' ? 'INS-' : '') + nombre.normalize('NFD').replace(/[^A-Za-z ]/g, '').trim().split(/\s+/).map((w) => w.slice(0, 3)).join('-').toUpperCase().slice(0, 12) + '-' + Date.now().toString(36).slice(-3).toUpperCase();
 
@@ -70,7 +81,7 @@
           <tbody>${lista.map((p) => { const c = costo(p.id); const m = c && c.margen_pct !== null ? Number(c.margen_pct) : null; return `<tr>
             <th scope="row"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub bloque-sub">${U.esc(p.sku)}${p.solo_tienda ? ' · <span class="marca-tienda">solo Tienda</span>' : ''}${!insumos && S.recetaDe(p.id).length ? ` · ${S.recetaDe(p.id).length} insumos` : ''}${admin && c && !c.verificado ? ' · <span class="marca">por verificar</span>' : ''}</span></th>
             ${insumos ? '' : `<td class="num">${U.pesos(p.pvp)}</td>`}
-            ${admin ? `<td class="num">${c ? U.pesos(c.costo_unitario) : '—'}</td>` : ''}
+            ${admin ? `<td class="num">${c ? pesosCosto(c.costo_unitario) : '—'}</td>` : ''}
             ${admin && !insumos ? `<td class="num"><span class="${m !== null && m < 30 ? 'margen-bajo' : ''}">${m !== null ? m.toLocaleString('es-CO') + '%' : '—'}</span></td>` : ''}
             ${insumos ? '' : `<td class="num">${Number(p.tasa_iva)}%</td>`}
             <td class="num">${S.stockTotal(p.id)}</td>
@@ -114,8 +125,8 @@
       if (nombre === 'nuevo') return crear(f);
       const p = U.producto(st.editar); const c = (st.costos || []).find((x) => x.producto_id === st.editar);
       const insumo = p.tipo === 'insumo';
-      const pvp = insumo ? null : numero(f.get('pvp'));
-      const costo = numero(f.get('costo'));
+      const pvp = insumo ? null : precio(f.get('pvp'));
+      const costo = numero(f.get('costo'), 'costo');
       const verificado = f.get('verificado') === 'on';
       const nota = f.get('nota') || null;
       const cambios = { nombre: f.get('nombre').trim() || p.nombre, presentacion: f.get('presentacion').trim() };
@@ -124,11 +135,13 @@
       if (costo === null && c) throw new Error('Revisa el costo.');
       if (!insumo && pvp % 1000 !== 900 && !confirm('La regla de PLITT es que los precios terminen en 900. ¿Guardar de todas formas?')) return;
       const cambioCosto = costo !== null && (!c || c.costo_unitario !== costo || c.pvp !== pvp || c.verificado !== verificado || (c.nota || null) !== nota);
-      const { receta, nuevos } = insumo ? { receta: null, nuevos: [] } : leerReceta(f, p.id);
+      const { receta, nuevos, costos, yaExistian } = insumo ? { receta: null, nuevos: [], costos: [], yaExistian: [] } : leerReceta(f, p.id);
+      const falta = [];
       const recetaAntes = JSON.stringify(S.recetaDe(p.id).map((r) => [r.insumo_id, r.cantidad, r.al_proveedor]).sort());
       const cambioReceta = receta && JSON.stringify(receta.map((r) => [r.insumo_id, r.cantidad, r.al_proveedor]).sort()) !== recetaAntes;
       if (cambioReceta) await S.enLinea(async (sb) => {
         if (nuevos.length) { const n = await sb.from('productos').insert(nuevos); if (n.error) return n; }
+        if (costos.length && (await sb.from('costos_producto').insert(costos)).error) falta.push('guardar el costo de los insumos nuevos (pestaña «Insumos»)');
         const r = await sb.from('recetas').delete().eq('producto_id', p.id);
         if (r.error || !receta.length) return r;
         return sb.from('recetas').insert(receta);
@@ -139,24 +152,34 @@
       ]));
       if (S.demo) {
         const cc = S.cache; cc.productos.push(...nuevos); Object.assign(cc.productos.find((x) => x.id === p.id), cambios); if (cambioReceta) cc.recetas = [...(cc.recetas || []).filter((r) => r.producto_id !== p.id), ...receta]; S.cache = cc;
-        if (c && costo !== null) Object.assign(c, { costo_unitario: costo, pvp, verificado, nota, margen_pct: pvp ? Math.round((pvp - costo) / pvp * 1000) / 10 : null });
+        const fc = { producto_id: p.id, costo_unitario: costo, pvp, verificado, nota, margen_pct: pvp ? Math.round((pvp - costo) / pvp * 1000) / 10 : null };
+        if (costo !== null) { if (c) Object.assign(c, fc); else st.costos.push(fc); }
+        st.costos.push(...costos);
       }
       st.editar = null;
-      toast(insumo ? 'Insumo actualizado' : 'Producto actualizado' + (nuevos.length ? ` · ${nuevos.length === 1 ? `insumo «${nuevos[0].nombre}» creado` : `${nuevos.length} insumos creados`}` : ''));
+      avisar(insumo ? 'Insumo actualizado.' : 'Producto actualizado' + (nuevos.length ? ` · ${nuevos.length === 1 ? `insumo «${nuevos[0].nombre}» creado` : `${nuevos.length} insumos creados`}` : '') + '.', p.nombre, falta, yaExistian);
       if (!S.demo) await cargar();
     }
   };
+
+  // Aviso final: cuenta también lo que no se pudo guardar o no se cambió.
+  function avisar(texto, nombre, falta, yaExistian) {
+    const { toast } = window.App;
+    if (falta.length) toast(`«${nombre}» se guardó, pero faltó ${falta.join(' y ')}. Ábrelo con «Editar» y complétalo; no lo crees otra vez.`, true);
+    else if (yaExistian.length) toast(`${texto} «${yaExistian.join('», «')}» ya existía y su costo no cambió: edítalo en «Insumos».`, true);
+    else toast(texto);
+  }
 
   async function crear(f) {
     const S = window.Store; const { toast, U } = window.App;
     const insumo = st.pestana === 'insumo';
     const nombre = f.get('nombre').trim(); const presentacion = f.get('presentacion').trim();
     if (!nombre) throw new Error('Escribe el nombre.');
-    const pvp = insumo ? null : numero(f.get('pvp'));
+    const pvp = insumo ? null : precio(f.get('pvp'));
     if (!insumo && !pvp) throw new Error('Escribe el precio de venta (PVP).');
     if (!insumo && pvp % 1000 !== 900 && !confirm('La regla de PLITT es que los precios terminen en 900. ¿Crear de todas formas?')) return;
     if (!insumo && !f.get('tasa_iva')) throw new Error('Elige el IVA del producto.');
-    const costo = numero(f.get('costo'));
+    const costo = numero(f.get('costo'), 'costo');
     const sku = (f.get('sku') || '').trim().toUpperCase() || skuAuto(insumo ? 'insumo' : 'producto', nombre);
     const fila = {
       id: S.uuid(), sku, nombre, presentacion, tipo: insumo ? 'insumo' : 'producto',
@@ -164,7 +187,8 @@
       solo_tienda: !insumo && f.get('solo_tienda') === 'on'
     };
     if (S.cache.productos.some((p) => p.sku === sku)) throw new Error(`Ya existe un artículo con el código ${sku}.`);
-    const { receta, nuevos } = insumo ? { receta: [], nuevos: [] } : leerReceta(f, fila.id);
+    const { receta, nuevos, costos, yaExistian } = insumo ? { receta: [], nuevos: [], costos: [], yaExistian: [] } : leerReceta(f, fila.id);
+    const filasCosto = [...(costo === null ? [] : [filaCosto(fila.id, costo, pvp)]), ...costos];
     const falta = [];
     await S.enLinea(async (sb) => {
       // El producto y sus insumos nuevos entran juntos: o se crean todos o ninguno.
@@ -172,20 +196,19 @@
       if (r.error) return r;
       // Si algo de esto falla, el producto ya existe: se avisa en vez de invitar a crearlo otra vez.
       const [c, i] = await Promise.all([
-        costo === null ? null : sb.from('costos_producto').insert({ producto_id: fila.id, costo_unitario: costo, pvp, verificado: false, nota: 'Creado en la app', fuente: 'App PLITT' }),
+        filasCosto.length ? sb.from('costos_producto').insert(filasCosto) : null,
         receta.length ? sb.from('recetas').insert(receta) : null
       ]);
-      if (c?.error) falta.push('el costo');
-      if (i?.error) falta.push('los insumos por unidad');
+      if (c?.error) falta.push('guardar los costos');
+      if (i?.error) falta.push('guardar los insumos por unidad');
       return r;
     });
     if (S.demo) {
       const cc = S.cache; cc.productos.push(...nuevos, fila); cc.recetas = [...(cc.recetas || []), ...receta]; cc.productos.sort((a, b) => a.nombre.localeCompare(b.nombre)); S.cache = cc;
-      if (costo !== null) st.costos.push({ producto_id: fila.id, costo_unitario: costo, pvp, verificado: false, margen_pct: pvp ? Math.round((pvp - costo) / pvp * 1000) / 10 : null });
+      st.costos.push(...filasCosto.map((x) => ({ ...x, margen_pct: x.pvp ? Math.round((x.pvp - x.costo_unitario) / x.pvp * 1000) / 10 : null })));
     }
     st.nuevo = false;
-    if (falta.length) toast(`«${nombre}» se creó, pero faltó guardar ${falta.join(' y ')}. Ábrelo con «Editar» y complétalo; no lo crees otra vez.`, true);
-    else toast(`${insumo ? 'Insumo' : 'Producto'} «${nombre}» creado${nuevos.length ? `, con ${nuevos.length === 1 ? '1 insumo nuevo' : nuevos.length + ' insumos nuevos'}` : ''}. Su stock empieza en 0: regístralo en Inventario.`);
+    avisar(`${insumo ? 'Insumo' : 'Producto'} «${nombre}» creado${nuevos.length ? `, con ${nuevos.length === 1 ? '1 insumo nuevo' : nuevos.length + ' insumos nuevos'}` : ''}. Su stock empieza en 0: regístralo en Inventario.`, nombre, falta, yaExistian);
     if (!S.demo) await cargar();
   }
 
@@ -213,7 +236,7 @@
       <p class="ayuda">Confirma el IVA con el contador si no estás seguro: afecta la reserva de IVA.</p>`}
       <div class="dos">
         ${insumo ? '' : '<label class="campo">PVP<input type="text" inputmode="numeric" name="pvp" required placeholder="Ej.: 19900"></label>'}
-        <label class="campo">Costo unitario (opcional)<input type="text" inputmode="numeric" name="costo" placeholder="Si no lo sabes, déjalo vacío"></label>
+        <label class="campo">Costo unitario (opcional)<input type="text" inputmode="decimal" name="costo" placeholder="Si no lo sabes, déjalo vacío"></label>
         ${insumo ? '<label class="campo">Código (opcional)<input type="text" name="sku" autocomplete="off" placeholder="Se crea solo"></label>' : ''}
       </div>
       ${insumo ? '' : `<label class="campo">Código (opcional)<input type="text" name="sku" autocomplete="off" placeholder="Se crea solo si lo dejas vacío"></label>
@@ -236,7 +259,8 @@
       <div class="linea-ancha caja-insumo-nuevo" style="display:none"><div class="dos">
         <label class="campo">Nombre del insumo nuevo<input type="text" name="rnom_${i}" maxlength="80" autocomplete="off" placeholder="Ej.: Tapa dorada"></label>
         <label class="campo">Descripción o medida<input type="text" name="rdes_${i}" maxlength="40" autocomplete="off" placeholder="Ej.: 120 ml"></label>
-      </div><p class="ayuda">Se crea al guardar el producto, con stock 0. Su costo se agrega después en la pestaña «Insumos».</p></div>
+      </div><label class="campo">Costo por unidad (opcional)<input type="text" inputmode="decimal" name="rcos_${i}" autocomplete="off" placeholder="Ej.: 350 o 783,5"></label>
+      <p class="ayuda">El insumo se crea al guardar el producto, con stock 0 y el costo «por verificar».</p></div>
     </div>`;
   }
   function bloqueReceta(p) {
@@ -249,7 +273,7 @@
   }
   // Devuelve la receta y los insumos que hay que crear antes de guardarla.
   function leerReceta(f, productoId) {
-    const S = window.Store; const out = {}; const nuevos = [];
+    const S = window.Store; const out = {}; const nuevos = []; const costos = []; const yaExistian = [];
     const limpio = (v) => String(v || '').trim().replace(/\s+/g, ' ');
     const clave = (x) => sinTildes(limpio(x.nombre) + '|' + limpio(x.presentacion));
     for (let i = 0; i < 60; i++) {
@@ -258,12 +282,14 @@
         const nombre = limpio(f.get('rnom_' + i)); const presentacion = limpio(f.get('rdes_' + i));
         if (!nombre) throw new Error('Escribe el nombre del insumo nuevo.');
         if (!(c > 0)) throw new Error(`Escribe cuánto «${nombre}» lleva cada unidad.`);
+        const costo = numero(f.get('rcos_' + i), 'costo');
         // Si ya existe uno con el mismo nombre y medida, se usa ese en vez de duplicarlo.
         let x = [...S.cache.productos.filter((p) => p.tipo === 'insumo'), ...nuevos].find((p) => clave(p) === clave({ nombre, presentacion }));
         if (!x) {
           x = { id: S.uuid(), sku: skuAuto('insumo', nombre) + (nuevos.length || ''), nombre, presentacion, tipo: 'insumo', linea: 'insumo', tasa_iva: 19, pvp: null, solo_tienda: false };
           nuevos.push(x);
-        }
+          if (costo !== null) costos.push(filaCosto(x.id, costo, null));
+        } else if (costo !== null) yaExistian.push(x.nombre);
         id = x.id;
       } else if (id && !(c > 0)) {
         const x = S.cache.productos.find((p) => p.id === id);
@@ -271,7 +297,7 @@
       }
       if (id && c > 0) out[id] = { cantidad: (out[id]?.cantidad || 0) + c, al_proveedor: f.get('rprov_' + i) !== '0' };
     }
-    return { receta: Object.entries(out).map(([insumo_id, v]) => ({ producto_id: productoId, insumo_id, ...v })), nuevos };
+    return { receta: Object.entries(out).map(([insumo_id, v]) => ({ producto_id: productoId, insumo_id, ...v })), nuevos, costos, yaExistian };
   }
 
   function formEditar(id, c) {
@@ -284,13 +310,13 @@
       </div>
       <div class="dos">
         ${insumo ? '' : `<label class="campo">PVP<input type="text" inputmode="numeric" name="pvp" value="${p.pvp}" required></label>`}
-        <label class="campo">Costo unitario<input type="text" inputmode="numeric" name="costo" value="${c?.costo_unitario ?? ''}"${c ? ' required' : ''}></label>
+        <label class="campo">Costo unitario<input type="text" inputmode="decimal" name="costo" value="${String(c?.costo_unitario ?? '').replace('.', ',')}"${c ? ' required' : ''}></label>
       </div>
       <label class="campo">Nota del costo<input type="text" name="nota" value="${U.esc(c?.nota || '')}" autocomplete="off"></label>
       <label class="check"><input type="checkbox" name="verificado"${c?.verificado ? ' checked' : ''}> Costo verificado</label>
       ${insumo ? '' : `<label class="check"><input type="checkbox" name="solo_tienda"${p.solo_tienda ? ' checked' : ''}> Solo se vende en la Tienda Restaurante</label>`}
       ${insumo ? '' : bloqueReceta(p)}
-      ${st.historial?.length ? `<details class="historial"><summary>Historial de costos (${st.historial.length})</summary><ul>${st.historial.map((h) => `<li>${U.fecha(h.creado_en, false)} · costo ${U.pesos(h.costo_unitario)}${h.pvp ? ' · PVP ' + U.pesos(h.pvp) : ''}${h.verificado ? ' · verificado' : ''}${h.nota ? ' · ' + U.esc(h.nota) : ''}</li>`).join('')}</ul></details>` : ''}
+      ${st.historial?.length ? `<details class="historial"><summary>Historial de costos (${st.historial.length})</summary><ul>${st.historial.map((h) => `<li>${U.fecha(h.creado_en, false)} · costo ${pesosCosto(h.costo_unitario)}${h.pvp ? ' · PVP ' + U.pesos(h.pvp) : ''}${h.verificado ? ' · verificado' : ''}${h.nota ? ' · ' + U.esc(h.nota) : ''}</li>`).join('')}</ul></details>` : ''}
       <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cerrar">Cancelar</button><button type="submit" class="btn btn-primario">Guardar</button></div>
     </form>`;
   }
