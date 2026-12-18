@@ -217,7 +217,7 @@
   });
 
   addEventListener('hashchange', () => App.route());
-  S.on(() => { if (ui.vista && !document.activeElement?.matches?.('input:not([data-foco]), select, textarea')) App.render(); });
+  S.on(() => { if (ui.vista && !App.vistas[ui.vista]?.ocupada?.() && !document.activeElement?.matches?.('input:not([data-foco]), select, textarea')) App.render(); });
   S.init();
   App.route();
   S.sync();
