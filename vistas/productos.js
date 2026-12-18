@@ -164,17 +164,28 @@
       solo_tienda: !insumo && f.get('solo_tienda') === 'on'
     };
     if (S.cache.productos.some((p) => p.sku === sku)) throw new Error(`Ya existe un artículo con el código ${sku}.`);
+    const { receta, nuevos } = insumo ? { receta: [], nuevos: [] } : leerReceta(f, fila.id);
+    const falta = [];
     await S.enLinea(async (sb) => {
-      const r = await sb.from('productos').insert(fila);
-      if (r.error || costo === null) return r;
-      return sb.from('costos_producto').insert({ producto_id: fila.id, costo_unitario: costo, pvp, verificado: false, nota: 'Creado en la app', fuente: 'App PLITT' });
+      // El producto y sus insumos nuevos entran juntos: o se crean todos o ninguno.
+      const r = await sb.from('productos').insert([...nuevos, fila]);
+      if (r.error) return r;
+      // Si algo de esto falla, el producto ya existe: se avisa en vez de invitar a crearlo otra vez.
+      const [c, i] = await Promise.all([
+        costo === null ? null : sb.from('costos_producto').insert({ producto_id: fila.id, costo_unitario: costo, pvp, verificado: false, nota: 'Creado en la app', fuente: 'App PLITT' }),
+        receta.length ? sb.from('recetas').insert(receta) : null
+      ]);
+      if (c?.error) falta.push('el costo');
+      if (i?.error) falta.push('los insumos por unidad');
+      return r;
     });
     if (S.demo) {
-      const cc = S.cache; cc.productos.push(fila); cc.productos.sort((a, b) => a.nombre.localeCompare(b.nombre)); S.cache = cc;
+      const cc = S.cache; cc.productos.push(...nuevos, fila); cc.recetas = [...(cc.recetas || []), ...receta]; cc.productos.sort((a, b) => a.nombre.localeCompare(b.nombre)); S.cache = cc;
       if (costo !== null) st.costos.push({ producto_id: fila.id, costo_unitario: costo, pvp, verificado: false, margen_pct: pvp ? Math.round((pvp - costo) / pvp * 1000) / 10 : null });
     }
     st.nuevo = false;
-    toast(`${insumo ? 'Insumo' : 'Producto'} «${nombre}» creado. Su stock empieza en 0: regístralo en Inventario.`);
+    if (falta.length) toast(`«${nombre}» se creó, pero faltó guardar ${falta.join(' y ')}. Ábrelo con «Editar» y complétalo; no lo crees otra vez.`, true);
+    else toast(`${insumo ? 'Insumo' : 'Producto'} «${nombre}» creado${nuevos.length ? `, con ${nuevos.length === 1 ? '1 insumo nuevo' : nuevos.length + ' insumos nuevos'}` : ''}. Su stock empieza en 0: regístralo en Inventario.`);
     if (!S.demo) await cargar();
   }
 
@@ -206,7 +217,8 @@
         ${insumo ? '<label class="campo">Código (opcional)<input type="text" name="sku" autocomplete="off" placeholder="Se crea solo"></label>' : ''}
       </div>
       ${insumo ? '' : `<label class="campo">Código (opcional)<input type="text" name="sku" autocomplete="off" placeholder="Se crea solo si lo dejas vacío"></label>
-      <label class="check"><input type="checkbox" name="solo_tienda"> Solo se vende en la Tienda Restaurante</label>`}
+      <label class="check"><input type="checkbox" name="solo_tienda"> Solo se vende en la Tienda Restaurante</label>
+      ${bloqueReceta({ id: null })}`}
       <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cerrar">Cancelar</button><button type="submit" class="btn btn-primario">Crear</button></div>
     </form>`;
   }
@@ -231,7 +243,7 @@
     const S = window.Store;
     const receta = S.recetaDe(p.id);
     st.lineasReceta = receta.length + 2;
-    return `<h2 class="h2-sep">Insumos por unidad</h2>
+    return `<h2 class="h2-sep">Insumos por unidad${p.id ? '' : ' (opcional)'}</h2>
       <p class="ayuda">Lo que pone PLITT por cada unidad (etiquetas, cajas, termoencogible; envases si empacamos nosotros). En cada insumo indica si se le entrega al proveedor (etiquetas, cajas) o si solo se usa cuando empacamos nosotros (p. ej. envases, porque Eco Granja pone los suyos). Ej.: 2 etiquetas = cantidad 2. Una caja para 6 unidades = 0,167.</p>
       ${[...receta, null, null].map((r, i) => lineaReceta(i, r)).join('')}<button type="button" class="btn-texto" data-accion="mas-receta">+ Otra línea</button>`;
   }
@@ -253,6 +265,9 @@
           nuevos.push(x);
         }
         id = x.id;
+      } else if (id && !(c > 0)) {
+        const x = S.cache.productos.find((p) => p.id === id);
+        throw new Error(`Escribe cuánto «${x?.nombre}» lleva cada unidad, o déjalo en «— Insumo —» para quitarlo.`);
       }
       if (id && c > 0) out[id] = { cantidad: (out[id]?.cantidad || 0) + c, al_proveedor: f.get('rprov_' + i) !== '0' };
     }
