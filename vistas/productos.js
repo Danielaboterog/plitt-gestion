@@ -182,9 +182,11 @@
   // Receta: insumos que pone PLITT por cada unidad. Lo que pone el proveedor (p. ej. envases de Eco Granja) no va aquí.
   function lineaReceta(i, r) {
     const { U } = window.App; const S = window.Store;
+    const opc = (x) => `<option value="${x.id}"${r?.insumo_id === x.id ? ' selected' : ''}>${U.esc(x.nombre)} ${U.esc(x.presentacion)}</option>`;
     const insumos = S.cache.productos.filter((x) => x.tipo === 'insumo');
+    const productos = S.cache.productos.filter((x) => x.tipo !== 'insumo' && x.id !== st.editar);
     return `<div class="linea-op">
-      <label class="campo"><span class="sr">Insumo ${i + 1}</span><select name="rins_${i}"><option value="">— Insumo —</option>${insumos.map((x) => `<option value="${x.id}"${r?.insumo_id === x.id ? ' selected' : ''}>${U.esc(x.nombre)} ${U.esc(x.presentacion)}</option>`).join('')}</select></label>
+      <label class="campo"><span class="sr">Insumo ${i + 1}</span><select name="rins_${i}"><option value="">— Insumo —</option><optgroup label="Insumos">${insumos.map(opc).join('')}</optgroup><optgroup label="Productos terminados (p. ej. para kits)">${productos.map(opc).join('')}</optgroup></select></label>
       <label class="campo"><span class="sr">Cantidad por unidad ${i + 1}</span><input type="number" name="rcant_${i}" min="0" step="any" inputmode="decimal" placeholder="Por unidad" value="${r?.cantidad ?? ''}"></label>
       <label class="campo linea-ancha"><span class="sr">Quién lo pone ${i + 1}</span><select name="rprov_${i}"><option value="1"${r?.al_proveedor === false ? '' : ' selected'}>Se le entrega al proveedor (y se usa al empacar)</option><option value="0"${r?.al_proveedor === false ? ' selected' : ''}>Solo cuando empacamos nosotros (el proveedor pone el suyo)</option></select></label>
     </div>`;
