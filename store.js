@@ -96,17 +96,18 @@
       if (this.demo || !this.online) return;
       const s = await this.session();
       if (!s) return;
-      const [perfil, productos, bodegas, stock, minimos, recetas] = await Promise.all([
+      const [perfil, productos, bodegas, stock, minimos, recetas, distribuidores] = await Promise.all([
         this.sb.from('perfiles').select('nombre, rol, activo, email').eq('id', s.user.id).maybeSingle(),
         this.sb.from('productos').select('id, sku, nombre, presentacion, tipo, solo_tienda, linea, tasa_iva, pvp, shopify_variant_id').eq('activo', true).order('nombre').order('presentacion'),
-        this.sb.from('bodegas').select('id, nombre, orden').eq('activa', true).order('orden').order('nombre'),
-        this.sb.from('stock_actual').select('producto_id, bodega_id, stock'),
+        this.sb.from('bodegas').select('id, nombre, orden, distribuidor_id').eq('activa', true).order('orden').order('nombre'),
+        this.sb.from('stock_actual').select('producto_id, bodega_id, stock').neq('stock', 0), // lo que no llega es 0 (la API entrega máximo 1.000 filas)
         this.sb.from('minimos_bodega').select('producto_id, bodega_id, minimo'),
-        this.sb.from('recetas').select('producto_id, insumo_id, cantidad, al_proveedor')
+        this.sb.from('recetas').select('producto_id, insumo_id, cantidad, al_proveedor'),
+        this.sb.from('distribuidores').select('id, nombre, contacto, telefono, correo, ciudad, documento, descuento_pct, nota, activo').order('nombre')
       ]);
-      const err = perfil.error || productos.error || bodegas.error || stock.error || minimos.error || recetas.error;
+      const err = perfil.error || productos.error || bodegas.error || stock.error || minimos.error || recetas.error || distribuidores.error;
       if (err) throw err;
-      this.cache = { perfil: perfil.data, productos: productos.data, bodegas: bodegas.data, stock: stock.data, minimos: minimos.data, recetas: recetas.data, guardado: new Date().toISOString() };
+      this.cache = { perfil: perfil.data, productos: productos.data, bodegas: bodegas.data.filter((b) => !b.distribuidor_id), consignas: bodegas.data.filter((b) => b.distribuidor_id), distribuidores: distribuidores.data, stock: stock.data, minimos: minimos.data, recetas: recetas.data, guardado: new Date().toISOString() };
       this.emit();
     },
 
@@ -158,11 +159,38 @@
       return d;
     },
 
+    // Lugar donde está lo que un distribuidor tiene en consignación.
+    consignaDe(distribuidorId) { return (this.cache.consignas || []).find((b) => b.distribuidor_id === distribuidorId)?.id; },
+    // Lo que se registró aquí y todavía no ha subido (o no ha vuelto en la lista de la nube).
+    ventasLocales(lista = []) {
+      return this.outbox.filter((o) => o.tipo === 'venta' && !lista.some((x) => x.id === o.venta.id))
+        .map((o) => ({ ...o.venta, total: o.total, estado_pago: o.venta.forma_pago === 'transferencia' ? 'por_verificar' : 'verificado', venta_items: o.items, pagos: [], local: true }));
+    },
+    // Cuenta de una venta con abonos: pagos de la nube + los que siguen en este dispositivo.
+    cuentaDe(x) {
+      const nube = x.pagos || [];
+      const locales = this.outbox.filter((o) => o.tipo === 'pago' && o.pago.venta_id === x.id && !nube.some((p) => p.id === o.pago.id))
+        .map((o) => ({ ...o.pago, estado: o.pago.forma_pago === 'efectivo' ? 'verificado' : 'por_verificar', local: true }));
+      const pagos = [...nube, ...locales].sort((a, b) => (a.hecho_en < b.hecho_en ? -1 : 1));
+      const suma = (f) => pagos.filter(f).reduce((t, p) => t + p.monto, 0);
+      const abonado = suma((p) => p.estado !== 'rechazado');
+      const saldo = x.total - abonado;
+      return { pagos, abonado, porVerificar: suma((p) => p.estado === 'por_verificar'), saldo, vencida: saldo > 0 && !!x.pagar_antes && x.pagar_antes < new Date().toLocaleDateString('en-CA') };
+    },
+
     // ---------- Registro local ----------
-    guardarVenta({ canal, forma_pago, cuenta_destino, bodega_id, cliente, items }) {
+    guardarPago({ venta_id, monto, forma_pago, cuenta_destino, nota }) {
+      const pago = { id: this.uuid(), venta_id, monto, forma_pago, cuenta_destino: forma_pago === 'transferencia' ? cuenta_destino : null, nota: nota || null, hecho_en: new Date().toISOString() };
+      this.outbox = [...this.outbox, { tipo: 'pago', pago }];
+      return pago;
+    },
+    // Distribuidor y directa: pago = { monto, forma_pago, cuenta_destino } o null si no pagó nada todavía.
+    guardarVenta({ canal, forma_pago, cuenta_destino, bodega_id, cliente, items, distribuidor_id, pagar_antes, pago }) {
       const venta = { id: this.uuid(), canal, forma_pago, cuenta_destino: forma_pago === 'transferencia' ? cuenta_destino : null, bodega_id, cliente: cliente || null, hecha_en: new Date().toISOString() };
       const filas = items.map((i) => ({ id: this.uuid(), venta_id: venta.id, producto_id: i.producto_id, cantidad: i.cantidad, precio_unitario: i.precio_unitario }));
+      if (forma_pago === 'abonos') Object.assign(venta, { distribuidor_id: distribuidor_id || null, pagar_antes: pagar_antes || null });
       this.outbox = [...this.outbox, { tipo: 'venta', venta, items: filas, total: filas.reduce((t, i) => t + i.cantidad * i.precio_unitario, 0) }];
+      if (pago) this.guardarPago({ ...pago, venta_id: venta.id });
       this.sync();
       return venta;
     },
@@ -185,6 +213,9 @@
             let r = await this.sb.from('ventas').upsert(o.venta, { onConflict: 'id', ignoreDuplicates: true });
             if (r.error) throw r.error;
             r = await this.sb.from('venta_items').upsert(o.items, { onConflict: 'id', ignoreDuplicates: true });
+            if (r.error) throw r.error;
+          } else if (o.tipo === 'pago') {
+            const r = await this.sb.from('pagos').upsert(o.pago, { onConflict: 'id', ignoreDuplicates: true });
             if (r.error) throw r.error;
           } else {
             const r = await this.sb.from('movimientos').upsert(o.mov, { onConflict: 'id', ignoreDuplicates: true });

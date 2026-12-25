@@ -23,16 +23,37 @@
     fecha: (iso, conHora = true) => iso ? new Date(iso).toLocaleString('es-CO', conHora ? { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short', year: 'numeric' }) : '—',
     producto: (id) => S.cache.productos.find((p) => p.id === id),
     nombreProd: (id) => { const p = U.producto(id); return p ? `${p.nombre} ${p.presentacion}` : 'Producto'; },
-    bodega: (id) => S.cache.bodegas.find((b) => b.id === id)?.nombre ?? '—',
+    bodega: (id) => [...S.cache.bodegas, ...(S.cache.consignas || [])].find((b) => b.id === id)?.nombre ?? '—',
+    distribuidor: (id) => (S.cache.distribuidores || []).find((d) => d.id === id),
+    // A quién se le vendió.
+    comprador: (x) => (x.distribuidor_id ? U.distribuidor(x.distribuidor_id)?.nombre ?? 'Distribuidor' : x.cliente || ''),
     // En la tienda casi todo se paga en efectivo: el precio se cierra al siguiente mil (19.900 → 20.000) para no
     // devolver monedas, con cualquier forma de pago. Un precio ya cerrado no cambia. Los demás canales cobran el PVP.
-    precioCanal: (p, canal) => (canal === 'restaurante' ? Math.ceil(p.pvp / 1000) * 1000 : p.pvp),
+    // Distribuidor: PVP menos su descuento (20 % normal), también cerrado al siguiente mil.
+    precioCanal: (p, canal, descuento = 20) => {
+      if (canal === 'restaurante') return Math.ceil(p.pvp / 1000) * 1000;
+      if (canal === 'distribuidor') return Math.ceil(Math.round(p.pvp * (100 - descuento) / 100) / 1000) * 1000;
+      return p.pvp;
+    },
     // Los productos «solo Tienda» no se venden por los demás canales.
     seVendeEn: (p, canal) => p.tipo !== 'insumo' && (canal === 'restaurante' || !p.solo_tienda),
-    CANAL: { shopify: 'Shopify', restaurante: 'Tienda Restaurante', whatsapp: 'WhatsApp' },
-    PAGO: { efectivo: 'Efectivo', transferencia: 'Transferencia', pasarela: 'Pasarela web' },
+    CANAL: { restaurante: 'Tienda Restaurante', whatsapp: 'WhatsApp', shopify: 'Shopify', distribuidor: 'Distribuidor', directa: 'Venta directa' },
+    PAGO: { efectivo: 'Efectivo', transferencia: 'Transferencia', pasarela: 'Pasarela web', abonos: 'Con abonos' },
     CUENTA: { plitt: 'cuenta PLITT', martin: 'cuenta Martín' },
     ROLES: { admin: 'Admin', operaciones: 'Operaciones', ventas: 'Ventas', lectura: 'Solo lectura' },
+    // ---------- Abonos (ventas a distribuidores y directas) ----------
+    estadoCuenta: (c) => { const [t, k] = c.saldo <= 0 ? ['Pagada', 'e-ok'] : c.vencida ? ['Vencida', 'e-bajo'] : c.abonado > 0 ? ['Con saldo', 'e-pendiente'] : ['Sin pagar', 'e-pendiente']; return `<span class="estado ${k}">${t}</span>`; },
+    listaPagos: (c) => (c.pagos.length ? `<ul class="pagos">${c.pagos.map((p) => `<li><span>${U.fecha(p.hecho_en, false)} · ${U.PAGO[p.forma_pago]}${p.cuenta_destino ? ' a ' + U.CUENTA[p.cuenta_destino] : ''}${p.nota ? ' · ' + U.esc(p.nota) : ''}${p.local ? ' · sin subir' : p.estado === 'por_verificar' ? ' · <span class="marca">por verificar</span>' : p.estado === 'rechazado' ? ' · anulado' : ''}
+      ${!p.local && U.puede('admin', 'operaciones') && p.estado !== 'rechazado' ? `<span class="pago-acc">${p.estado === 'por_verificar' ? `<button type="button" class="btn-texto" data-pagook="${p.id}">Pago recibido</button>` : ''}${p.estado === 'por_verificar' || U.puede('admin') ? `<button type="button" class="btn-texto" data-pagono="${p.id}">Anular abono</button>` : ''}</span>` : ''}</span><span class="${p.estado === 'rechazado' ? 'tachado' : ''}">${U.pesos(p.monto)}</span></li>`).join('')}</ul>` : '<p class="sub">Sin abonos todavía.</p>'),
+    camposPago: (saldo) => `<div class="dos"><label class="campo">Valor<input type="text" name="monto" inputmode="numeric" autocomplete="off" required placeholder="Ej.: ${Math.round(saldo).toLocaleString('es-CO')}"></label>
+      <label class="campo">¿Cómo pagó?<select name="forma" required><option value="">— Elige —</option><option value="efectivo">Efectivo</option><option value="plitt">Transferencia a cuenta PLITT</option><option value="martin">Transferencia a cuenta Martín</option></select></label></div>
+      <label class="campo">Nota (opcional)<input type="text" name="nota" autocomplete="off" maxlength="200"></label>`,
+    leerPago(f) {
+      const monto = U.numero(f.get('monto'), 'valor del abono'); const forma = f.get('forma');
+      if (!monto) throw new Error('Escribe el valor del abono.');
+      if (!forma) throw new Error('Elige cómo pagó.');
+      return { monto, forma_pago: forma === 'efectivo' ? 'efectivo' : 'transferencia', cuenta_destino: forma === 'efectivo' ? null : forma, nota: String(f.get('nota') || '').trim() };
+    },
     puede: (...roles) => roles.includes(S.rol),
     opcion: (attr, val, actual, txt) => `<button type="button" class="opcion${actual === val ? ' activa' : ''}" aria-pressed="${actual === val}" data-${attr}="${U.esc(val)}">${txt}</button>`,
     pildora: (attr, val, actual, txt) => `<button type="button" class="pildora${actual === val ? ' activa' : ''}" aria-pressed="${actual === val}" data-${attr}="${U.esc(val)}">${txt}</button>`,
@@ -52,7 +73,7 @@
     ui, U, vistas: window.Vistas || {},
     menu() {
       return [
-        ['tablero', 'Tablero'], ['venta', 'Registrar venta'], ['ventas', 'Ventas'], ['inventario', 'Inventario'],
+        ['tablero', 'Tablero'], ['venta', 'Registrar venta'], ['ventas', 'Ventas'], ['distribuidores', 'Distribuidores'], ['inventario', 'Inventario'],
         ['productos', 'Productos e insumos'], ['produccion', 'Producción'], ['usuarios', 'Usuarios']
       ].filter(([k]) => App.permitida(k));
     },
@@ -220,6 +241,16 @@
     if (d.app === 'ver-error') return App.toast('No se pudo subir: ' + U.errorMsg({ message: S.ultimoError }), true);
     if (d.bodega) { ui.bodega = d.bodega; return App.render(); }
     const v = App.vistas[ui.vista];
+    if (d.pagook || d.pagono) {
+      if (d.pagono && !confirm('¿Anular este abono? El saldo de la venta vuelve a subir y no se puede deshacer.')) return;
+      const id = d.pagook || d.pagono; const estado = d.pagook ? 'verificado' : 'rechazado';
+      try {
+        await S.enLinea((sb) => sb.from('pagos').update({ estado }).eq('id', id));
+        if (S.demo) window.PLITT_DEMO.pago(id, estado);
+        App.toast(d.pagook ? 'Abono verificado' : 'Abono anulado'); await v.cargar();
+      } catch (err) { App.toast(U.errorMsg(err), true); }
+      return;
+    }
     if (!v?.click) return;
     try { const r = await v.click(d, t); if (r !== false) App.render(); }
     catch (err) { App.toast(U.errorMsg(err), true); App.render(); }

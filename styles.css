@@ -213,3 +213,13 @@ input:focus, select:focus { border-color: var(--verde); outline: none; }
 .separador { width: 1px; align-self: stretch; background: var(--linea); margin: 0 4px; }
 .marca-tienda { color: var(--uva); font-weight: 600; }
 .linea-op .linea-ancha { grid-column: 1 / -1; margin-top: 0; }
+/* Distribuidores, abonos y tablero por canal */
+.precio-linea { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--gris); flex: none; }
+.pagos .pago-acc { display: block; } .pagos .btn-texto { margin-right: 14px; }
+.tachado { text-decoration: line-through; color: var(--gris); }
+.sube { color: #2B6B3F; font-weight: 600; } .baja { color: #A8431A; font-weight: 600; }
+.tabla-caja + .pie-nota { margin-top: 8px; }
+@media (min-width: 901px) { .kpis.cinco { grid-template-columns: repeat(3, minmax(0, 1fr)); } .kpis.cinco .kpi-oscuro { grid-column: span 2; } }
+@media (max-width: 900px) { .kpis.cinco .kpi-oscuro { grid-column: 1 / -1; } }
+.t.compacta th, .t.compacta td { padding: 10px 8px; } .t.compacta thead th { letter-spacing: .02em; }
+@media (max-width: 760px) { .fila-venta { flex-wrap: wrap; } .fila-venta .fila-txt { flex: 1 1 140px; } .fila-venta.con-cant .precio-linea { order: 5; flex: 1 1 100%; flex-direction: row; align-items: center; justify-content: space-between; } }
