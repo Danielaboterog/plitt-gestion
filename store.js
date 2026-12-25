@@ -98,7 +98,7 @@
       if (!s) return;
       const [perfil, productos, bodegas, stock, minimos, recetas, distribuidores] = await Promise.all([
         this.sb.from('perfiles').select('nombre, rol, activo, email').eq('id', s.user.id).maybeSingle(),
-        this.sb.from('productos').select('id, sku, nombre, presentacion, tipo, solo_tienda, linea, tasa_iva, pvp, shopify_variant_id, dias_reposicion, colchon_dias').eq('activo', true).order('nombre').order('presentacion'),
+        this.sb.from('productos').select('id, sku, nombre, presentacion, tipo, solo_tienda, linea, tasa_iva, pvp, shopify_variant_id, dias_reposicion, colchon_dias, pedido_minimo').eq('activo', true).order('nombre').order('presentacion'),
         this.sb.from('bodegas').select('id, nombre, orden, distribuidor_id').eq('activa', true).order('orden').order('nombre'),
         this.sb.from('stock_actual').select('producto_id, bodega_id, stock').neq('stock', 0), // lo que no llega es 0 (la API entrega máximo 1.000 filas)
         this.sb.from('minimos_bodega').select('producto_id, bodega_id, minimo'),

@@ -23,7 +23,7 @@
       const sabe = (p) => p.dias_reposicion !== null && p.dias_reposicion !== undefined;
       const out = [];
       productos.forEach((p) => {
-        const hay = S.stockTotal(p.id); const min = minimo(p.id);
+        const hay = S.stockTotal(p.id); let min = minimo(p.id);
         if (p.tipo !== 'insumo') {
           const v = vende[p.id] || 0; const viene = camino[p.id] || 0; const receta = S.recetaDe(p.id).filter((r) => r.al_proveedor);
           const base = { p, clase: 'producto', hay, viene, min, produce: receta.length > 0, insumos: receta.map((r) => ({ id: r.insumo_id, hay: S.stockTotal(r.insumo_id) - (reservado[r.insumo_id] || 0) })) };
@@ -34,7 +34,10 @@
           return;
         }
         const usan = productos.flatMap((x) => (x.tipo === 'insumo' ? [] : S.recetaDe(x.id).filter((r) => r.insumo_id === p.id).map((r) => ({ x, c: r.cantidad }))));
-        const libre = hay - (reservado[p.id] || 0); const base = { p, clase: 'insumo', hay, libre, min };
+        // El mínimo del proveedor es por producto: debe haber insumos para pedir al menos ese producto.
+        const pedido = Math.max(0, ...productos.filter((x) => x.pedido_minimo).flatMap((x) => S.recetaDe(x.id).filter((r) => r.insumo_id === p.id && r.al_proveedor).map((r) => Math.ceil(x.pedido_minimo * r.cantidad - 1e-9))));
+        const porPedido = pedido > min; min = Math.max(min, pedido);
+        const libre = hay - (reservado[p.id] || 0); const base = { p, clase: 'insumo', hay, libre, min, porPedido };
         if (min > 0 && libre < min) { out.push({ ...base, por: 'minimo', urgente: libre <= 0 }); return; }
         const gasta = usan.reduce((t, u) => t + (vende[u.x.id] || 0) * u.c, 0);
         if (!(gasta > 0) || !sabe(p)) return;
@@ -52,15 +55,21 @@
       const S = window.Store; const req = S.insumosPara(items, true);
       return Object.keys(req).map((id) => ({ p: S.cache.productos.find((x) => x.id === id), necesita: req[id], hay: S.stockTotal(id) })).filter((x) => x.p && x.hay < x.necesita);
     },
+    // Productos pedidos por debajo del mínimo del proveedor (el mínimo es de cada producto, no de la orden).
+    bajoMinimo(items) {
+      const suma = {}; items.forEach((i) => { suma[i.producto_id] = (suma[i.producto_id] || 0) + i.cantidad; });
+      return window.Store.cache.productos.filter((p) => suma[p.id] && p.pedido_minimo && suma[p.id] < p.pedido_minimo).map((p) => ({ p, pide: suma[p.id] }));
+    },
     html(ritmo, ops) {
       const { U } = window.App; const r = this.avisos(ritmo, ops); const n = (x) => Number(x).toLocaleString('es-CO');
       const nombre = (p) => `${U.esc(p.nombre)} ${U.esc(p.presentacion)}`;
       const texto = (a) => {
         if (a.clase === 'insumo') return a.por === 'minimo'
-          ? `Quedan ${n(a.libre)} libres y el mínimo es ${n(a.min)}.${a.p.dias_reposicion ? ` Tardan ${a.p.dias_reposicion} días en llegar.` : ''}`
+          ? `Quedan ${n(a.libre)} libres y ${a.porPedido ? `un pedido mínimo al proveedor necesita ${n(a.min)}` : `el mínimo es ${n(a.min)}`}.${a.p.dias_reposicion ? ` Tardan ${a.p.dias_reposicion} días en llegar.` : ''}`
           : `Con lo que ya está hecho alcanza para unos ${a.alcanza} días de venta. Entre que llegan y se fabrica pasan ${a.espera - a.p.colchon_dias}.`;
         const viene = a.viene ? ` y ${n(a.viene)} en camino` : '';
         return (a.por === 'minimo' ? `Hay ${n(a.hay)}${viene}; el mínimo es ${n(a.min)}.` : `Hay ${n(a.hay)}${viene}. Se venden ${a.v.toLocaleString('es-CO', { maximumFractionDigits: 1 })} al día: lo que hay alcanza para ${a.alcanza} días y reponer toma ${a.p.dias_reposicion}.`)
+          + (a.p.pedido_minimo ? ` Pedido mínimo: ${n(a.p.pedido_minimo)}.` : '')
           + (a.insumos.length ? ` Para pedirlo: ${a.insumos.map((i) => `${U.esc(U.nombreProd(i.id))}, hay ${n(i.hay)}`).join(' · ')}.` : '');
       };
       return `<section style="margin-bottom:24px"><h2>Qué pedir</h2>

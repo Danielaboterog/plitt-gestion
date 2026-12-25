@@ -261,7 +261,8 @@
     const v = App.vistas[ui.vista]; if (!v?.submit || !e.target.dataset.form) return;
     e.preventDefault();
     const btn = e.target.querySelector('[type=submit]'); if (btn) btn.disabled = true;
-    try { await v.submit(e.target.dataset.form, new FormData(e.target), e.target); App.render(); }
+    // false = la persona canceló: el formulario queda como estaba, con lo que escribió.
+    try { if (await v.submit(e.target.dataset.form, new FormData(e.target), e.target) === false) { if (btn) btn.disabled = false; return; } App.render(); }
     catch (err) { App.toast(U.errorMsg(err), true); if (btn) btn.disabled = false; }
   });
 
