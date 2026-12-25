@@ -79,7 +79,7 @@
             ${dist ? `<h2 class="h2-sep">¿Qué le vendes?</h2><div class="opciones">${U.opcion('trato', 'firme', v.trato, 'Pedido en firme')}${U.opcion('trato', 'consignacion', v.trato, 'De su consignación')}</div>
               ${deConsigna() ? '<p class="ayuda">Registra lo que ya vendió de lo que le dejaron. Sale de su consignación, no de las bodegas.</p>' : ''}` : ''}
           </section>` : ''}
-          ${deConsigna() ? '' : `<section class="bloque"><h2>Sale de</h2>${selectorBodega()}</section>`}
+          ${deConsigna() ? '' : `<section class="bloque"><h2>¿De qué bodega sale?</h2>${selectorBodega()}</section>`}
           <section class="bloque">
             <h2>Productos</h2>
             ${ayuda ? `<p class="ayuda" style="margin:0 0 10px">${ayuda}</p>` : ''}
@@ -147,7 +147,7 @@
           distribuidor_id: v.canal === 'distribuidor' ? v.distribuidor : null, pagar_antes: abonos && v.pagoHoy !== 'todo' ? v.pagarAntes : null,
           pago: abonos && monto > 0 ? { monto, forma_pago: v.forma_pago, cuenta_destino: v.cuenta } : null
         });
-        toast(`Venta de ${U.pesos(total)} guardada${abonos && total > monto ? ` · saldo ${U.pesos(total - monto)}` : ''}${S.online && !S.demo ? '' : ' en el dispositivo'}`);
+        toast(`Venta de ${U.pesos(total)} guardada · sale de ${deConsigna() ? 'su consignación' : U.bodega(lugar())}${abonos && total > monto ? ` · saldo ${U.pesos(total - monto)}` : ''}${S.online && !S.demo ? '' : ' en el dispositivo'}`);
         v = nueva(v.canal);
       } else return false;
     }

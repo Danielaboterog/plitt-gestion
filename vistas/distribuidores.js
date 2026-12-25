@@ -1,18 +1,30 @@
 // Distribuidores: datos, saldo, abonos, y lo que tienen en consignación.
 (function () {
   const V = (window.Vistas = window.Vistas || {});
-  const st = { ventas: null, error: null, abierto: null, form: null, buscar: '' };
+  const st = { ventas: null, movs: [], error: null, abierto: null, form: null, buscar: '' };
   const CAMPOS = 'id, canal, forma_pago, cuenta_destino, estado_pago, total, cliente, hecha_en, bodega_id, distribuidor_id, pagar_antes, venta_items(producto_id, cantidad, precio_unitario), pagos(id, venta_id, monto, forma_pago, cuenta_destino, estado, nota, hecho_en)';
 
   async function cargar() {
     const S = window.Store;
-    try { st.ventas = await S.consulta('ventasDist', (sb) => sb.from('ventas').select(CAMPOS).eq('canal', 'distribuidor').order('hecha_en', { ascending: false }).limit(1000)) || []; st.error = null; }
+    try { st.ventas = await S.consulta('ventasDist', (sb) => sb.from('ventas').select(CAMPOS).eq('canal', 'distribuidor').order('hecha_en', { ascending: false }).limit(1000)) || [];
+      const lugares = (S.cache.consignas || []).map((b) => b.id);
+      st.movs = await S.consulta('consignaMovs', (sb) => sb.from('movimientos').select('id, producto_id, bodega_id, tipo, cantidad, nota, hecho_en').in('bodega_id', lugares).in('tipo', ['traslado_entrada', 'traslado_salida']).order('hecho_en', { ascending: false }).limit(1000)) || []; st.error = null; }
     catch (e) { st.error = window.App.U.errorMsg(e); }
     window.App.render();
   }
   const ventasDe = (id) => { const S = window.Store; return [...S.ventasLocales(st.ventas), ...(st.ventas || [])].filter((x) => x.distribuidor_id === id && x.estado_pago !== 'rechazado'); };
   // Lo que tiene en consignación: [{ p, n }]
   const consignado = (id) => { const S = window.Store; const b = S.consignaDe(id); return b ? S.cache.productos.map((p) => ({ p, n: S.stockDe(p.id, b) })).filter((x) => x.n !== 0) : []; };
+  // Entregas y devoluciones, incluidas las que no han subido. La nota dice de qué bodega salió o a cuál volvió.
+  function entregas(id) {
+    const S = window.Store; const b = S.consignaDe(id); if (!b) return [];
+    const locales = S.outbox.filter((o) => o.tipo === 'movimiento' && !st.movs.some((m) => m.id === o.mov.id)).map((o) => ({ ...o.mov, local: true }));
+    const grupos = {};
+    [...locales, ...st.movs].filter((m) => m.bodega_id === b && m.tipo.startsWith('traslado')).forEach((m) => {
+      const g = (grupos[m.hecho_en.slice(0, 16) + m.tipo + m.nota] ??= { ...m, items: [] }); g.items.push(m);
+    });
+    return Object.values(grupos).sort((x, y) => (x.hecho_en < y.hecho_en ? 1 : -1));
+  }
   function resumen(id) {
     const S = window.Store; const vs = ventasDe(id); const cuentas = vs.map((x) => S.cuentaDe(x));
     return { vendido: vs.reduce((t, x) => t + x.total, 0), ventas: vs.length, saldo: cuentas.reduce((t, c) => t + c.saldo, 0), vencido: cuentas.filter((c) => c.vencida).reduce((t, c) => t + c.saldo, 0),
@@ -53,7 +65,7 @@
     return `<form class="tarjeta-form" data-form="${entrega ? 'entregar' : 'devolver'}">
       <h2>${entrega ? 'Entregar en consignación' : 'Devolución de consignación'} · ${U.esc(d.nombre)}</h2>
       <p class="ayuda">${entrega ? 'No es una venta: los productos siguen siendo de PLITT hasta que el distribuidor los venda.' : 'Lo que devuelve sin vender vuelve al inventario del lugar que elijas.'}</p>
-      <label class="campo">${entrega ? 'Sale de' : 'Entra a'}<select name="bodega">${S.cache.bodegas.map((b) => `<option value="${b.id}"${b.id === normal ? ' selected' : ''}>${U.esc(b.nombre)}</option>`).join('')}</select></label>
+      <label class="campo">${entrega ? '¿De qué bodega sale?' : '¿A qué bodega vuelve?'}<select name="bodega">${S.cache.bodegas.map((b) => `<option value="${b.id}"${b.id === normal ? ' selected' : ''}>${U.esc(b.nombre)}</option>`).join('')}</select></label>
       <div class="lista" style="margin-top:14px">${filas.map(({ p, sub }) => `<label class="fila"><span class="fila-txt"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span><span class="sub">${sub}</span></span><input type="text" class="input-min" name="c_${p.id}" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Cantidad de ${U.esc(p.nombre)} ${U.esc(p.presentacion)}"></label>`).join('')}</div>
       <label class="campo">Nota<input type="text" name="nota" autocomplete="off"></label>
       <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cerrar">Cancelar</button><button type="submit" class="btn btn-primario">Guardar</button></div>
@@ -87,10 +99,12 @@
         ${cons.length ? `<div class="lista">${cons.map(({ p, n }) => `<div class="fila"><div class="fila-txt"><span class="nombre">${U.esc(p.nombre)} ${U.esc(p.presentacion)}</span></div><span class="numero${n < 0 ? ' neg' : ''}">${n}</span></div>`).join('')}</div>
         ${st.form ? '' : `<div class="acciones-izq">${vende && d.activo ? '<button type="button" class="btn btn-secundario" data-accion="vendio">Registrar lo que vendió</button>' : ''}${mueve ? '<button type="button" class="btn btn-borde" data-accion="devolver">Devolución</button>' : ''}</div>`}` : U.sinDatos('No tiene productos en consignación.')}
       </section>
+      ${entregas(d.id).length ? `<section style="margin-bottom:24px"><h2>Entregas y devoluciones</h2>
+        <div class="lista">${entregas(d.id).slice(0, 30).map((g) => `<div class="fila"><div class="fila-txt"><span class="nombre">${U.fecha(g.hecho_en, false)} · ${U.esc(g.nota || (g.tipo === 'traslado_entrada' ? 'Entrega' : 'Devolución'))}</span><span class="sub">${g.items.map((i) => `${Math.abs(i.cantidad)} × ${U.esc(U.nombreProd(i.producto_id))}`).join(', ')}${g.local ? ' · sin subir' : ''}</span></div></div>`).join('')}</div></section>` : ''}
       <section><h2>Ventas y pagos</h2>
         <div class="lista">${vs.map((x) => { const c = S.cuentaDe(x); return `<div class="venta-fila"><div class="venta-detalle" style="border:none;background:#fff;padding-top:12px">
           <div class="op-cab"><span class="nombre">${U.fecha(x.hecha_en, false)} · ${U.pesos(x.total)}</span>${U.estadoCuenta(c)}</div>
-          <p class="sub">${x.venta_items.map((i) => `${i.cantidad} × ${U.esc(U.nombreProd(i.producto_id))}`).join(', ')}${x.bodega_id === S.consignaDe(d.id) ? ' · de su consignación' : ''}${x.local ? ' · sin subir' : ''}</p>
+          <p class="sub">${x.venta_items.map((i) => `${i.cantidad} × ${U.esc(U.nombreProd(i.producto_id))}`).join(', ')}${x.bodega_id === S.consignaDe(d.id) ? ' · salió de su consignación' : ` · salió de ${U.esc(U.bodega(x.bodega_id))}`}${x.local ? ' · sin subir' : ''}</p>
           ${U.listaPagos(c)}
           ${c.saldo > 0 ? `<p class="sub"><strong>Saldo ${U.pesos(c.saldo)}</strong>${x.pagar_antes ? ` · pagar antes del ${U.fecha(x.pagar_antes + 'T12:00', false)}` : ''}</p>` : ''}
         </div></div>`; }).join('') || U.sinDatos('Todavía no tiene ventas.')}</div>
@@ -166,9 +180,10 @@
         const faltan = filas.filter((x) => x.q > S.stockDe(x.id, de)).map((x) => U.nombreProd(x.id));
         if (faltan.length && !entrega) throw new Error(`No puede devolver más de lo que tiene: ${faltan.join(', ')}.`);
         if (faltan.length && !confirm(`Según la app no alcanza en ${U.bodega(de)}: ${faltan.join(', ')}. ¿Guardar de todas formas?`)) return;
-        const nota = f.get('nota') || `${entrega ? 'Consignación a' : 'Devolución de consignación de'} ${d.nombre}`;
+        const extra = String(f.get('nota') || '').trim();
+        const nota = `${entrega ? `Entrega a ${d.nombre} · salió de` : `Devolución de ${d.nombre} · volvió a`} ${U.bodega(casa)}${extra ? ' · ' + extra : ''}`;
         filas.forEach((x) => { S.guardarMovimiento({ producto_id: x.id, bodega_id: de, tipo: 'traslado_salida', cantidad: -x.q, nota }); S.guardarMovimiento({ producto_id: x.id, bodega_id: a, tipo: 'traslado_entrada', cantidad: x.q, nota }); });
-        toast(`${filas.reduce((t, x) => t + x.q, 0)} unidades ${entrega ? 'entregadas en consignación' : 'devueltas'}`);
+        toast(`${filas.reduce((t, x) => t + x.q, 0)} unidades ${entrega ? 'entregadas · salieron de' : 'devueltas · vuelven a'} ${U.bodega(casa)}`);
       }
       st.form = null;
       await S.sync();
