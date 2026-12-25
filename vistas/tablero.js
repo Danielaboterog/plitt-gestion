@@ -21,18 +21,19 @@
       try {
         const hoy = new Date(); const r = rango(st.periodo); const pedido = st.periodo;
         const resumen = (clave, desde, hasta) => S.consulta(`resumen:${pedido}${clave}`, (sb) => sb.rpc('resumen_ventas', { desde: iso(desde), hasta: iso(hasta) }));
-        const [actual, antes, tope, meta, pendientes, cartera, costos, ops] = await Promise.all([
+        const [actual, antes, tope, meta, pendientes, cartera, costos, ops, ritmo] = await Promise.all([
           resumen('', r.desde, r.hasta), resumen(':antes', r.antesDesde, r.antesHasta),
           S.consulta('tope', (sb) => sb.from('tope_iva').select('*').eq('anio', hoy.getFullYear())),
           S.consulta('meta', (sb) => sb.from('parametros').select('clave, valor').eq('clave', 'meta_ventas_mes')),
           S.consulta('porVerificar', (sb) => sb.from('ventas').select('id, total, estado_pago').eq('estado_pago', 'por_verificar')),
           S.consulta('cartera', (sb) => sb.from('cartera').select('*').or('saldo.gt.0,por_verificar.gt.0')),
           S.rol === 'admin' ? S.consulta('costos', (sb) => sb.from('costo_vigente').select('producto_id, costo_unitario, pvp, margen_pct, verificado, nota, vigente_desde')) : null,
-          S.consulta('ops', (sb) => sb.from('ordenes_produccion').select('*, op_items(*)').order('creado_en', { ascending: false }))
+          S.consulta('ops', (sb) => sb.from('ordenes_produccion').select('*, op_items(*)').order('creado_en', { ascending: false })),
+          S.consulta('ritmo', (sb) => sb.rpc('ritmo_ventas', { dias: 28 }))
         ]);
         if (pedido !== st.periodo) return; // se cambió de período mientras cargaba
         const vacio = { canales: [], productos: [], distribuidores: [], cobros: [] };
-        st.datos = { r, actual: actual || vacio, antes: antes || vacio, tope: tope?.[0], meta: meta?.[0]?.valor, pendientes: pendientes || [], cartera: cartera || [], costos, ops: (ops || []).filter((o) => !['recibida', 'cancelada'].includes(o.estado)) };
+        st.datos = { r, actual: actual || vacio, antes: antes || vacio, tope: tope?.[0], meta: meta?.[0]?.valor, pendientes: pendientes || [], cartera: cartera || [], costos, ritmo, ops: (ops || []).filter((o) => !['recibida', 'cancelada'].includes(o.estado)) };
         st.error = null;
       } catch (e) { st.error = window.App.U.errorMsg(e); }
       window.App.render();
@@ -82,6 +83,8 @@
           <a class="kpi kpi-link" href="#ventas"><span class="kpi-et">Pagos por verificar</span><span class="kpi-num">${nPv}</span><span class="kpi-pie">${nPv ? U.pesos(suma(d.pendientes) + suma(abonosPv, 'por_verificar')) + ' en transferencias' : 'Todo al día'}</span></a>
           <a class="kpi kpi-link" href="#inventario"><span class="kpi-et">Stock bajo</span><span class="kpi-num">${bajos.length}</span><span class="kpi-pie">${bajos.length ? 'productos o insumos bajo el mínimo' : 'Sin alertas'}</span></a>
         </section>
+
+        ${window.Reposicion.html(d.ritmo, d.ops)}
 
         <section style="margin-bottom:24px">
           <h2>Desempeño por canal</h2>

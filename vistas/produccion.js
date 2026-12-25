@@ -71,6 +71,7 @@
       ${filas.map((it, i) => lineaProducto(i, it)).join('')}
       ${items.length ? '' : '<button type="button" class="btn-texto" data-accion="mas-lineas">+ Otra línea</button>'}
       <div class="dos"><label class="campo">Lote<input type="text" name="lote" autocomplete="off"></label><label class="campo">Vence<input type="date" name="vence"></label></div>
+      <label class="check"><input type="checkbox" name="minimos"> Usar estas cantidades como mínimo de etiquetas y demás insumos, para que siempre alcance para otra orden igual</label>
       <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cerrar">Cancelar</button><button type="submit" class="btn btn-primario">Recibir y sumar al inventario</button></div>
     </form>`;
   }
@@ -169,6 +170,8 @@
         const valor = num('valor', 'valor antes de IVA');
         const fila = { codigo: f.get('codigo').trim(), proveedor: f.get('proveedor').trim(), estado: 'borrador', valor_antes_iva: valor, anticipo: num('anticipo', 'anticipo') ?? (valor ? Math.round(valor / 2) : null), fecha_orden: f.get('fecha') || null, entrega_estimada: f.get('entrega') || null, nota: f.get('nota') || null };
         const items = lineas(f);
+        const faltan = window.Reposicion.faltantes(items);
+        if (faltan.length && !confirm(`Antes de pedir esta producción faltan insumos:\n\n${faltan.map((x) => `• ${x.p.nombre} ${x.p.presentacion}: necesitas ${x.necesita}, hay ${x.hay}${x.p.dias_reposicion ? ` (tarda ${x.p.dias_reposicion} días)` : ''}`).join('\n')}\n\n¿Crear la orden de todas formas?`)) return;
         if (S.demo) { st.lista.unshift({ id: 'op' + Date.now(), ...fila, op_items: items }); }
         else await S.enLinea(async (sb) => {
           const r = await sb.from('ordenes_produccion').insert(fila).select('id').single();
@@ -194,6 +197,11 @@
         const items = lineas(f);
         if (!items.length) throw new Error('Escribe al menos un producto con su cantidad.');
         const hoy = new Date().toLocaleDateString('en-CA');
+        if (f.get('minimos') === 'on') {
+          const filas = Object.entries(S.insumosPara(items, true)).map(([producto_id, minimo]) => ({ producto_id, bodega_id: f.get('bodega'), minimo }));
+          if (filas.length) await S.enLinea((sb) => sb.from('minimos_bodega').upsert(filas, { onConflict: 'producto_id,bodega_id' }));
+          if (S.demo) { const cc = S.cache; cc.minimos = [...(cc.minimos || []).filter((m) => !filas.some((x) => x.producto_id === m.producto_id && x.bodega_id === m.bodega_id)), ...filas]; S.cache = cc; }
+        }
         await S.enLinea((sb) => sb.from('ordenes_produccion').update({ estado: 'recibida', recibida_en: hoy }).eq('id', o.id));
         items.forEach((i) => S.guardarMovimiento({ ...i, bodega_id: f.get('bodega'), tipo: 'produccion', op_id: o.id, lote: f.get('lote'), vence: f.get('vence'), nota: `Recepción ${o.codigo}` }));
         S.sync();

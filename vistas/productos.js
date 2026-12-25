@@ -125,7 +125,7 @@
       const costo = leerCosto(f.get('costo'));
       const verificado = f.get('verificado') === 'on';
       const nota = f.get('nota') || null;
-      const cambios = { nombre: f.get('nombre').trim() || p.nombre, presentacion: f.get('presentacion').trim() };
+      const cambios = { nombre: f.get('nombre').trim() || p.nombre, presentacion: f.get('presentacion').trim(), ...leerTiempos(f) };
       if (!insumo) { cambios.pvp = pvp; cambios.solo_tienda = f.get('solo_tienda') === 'on'; }
       if (!insumo && !pvp) throw new Error('Revisa el PVP.');
       if (costo === null && c) throw new Error('Revisa el costo.');
@@ -180,7 +180,7 @@
     const fila = {
       id: S.uuid(), sku, nombre, presentacion, tipo: insumo ? 'insumo' : 'producto',
       linea: insumo ? 'insumo' : leerLinea(f), tasa_iva: insumo ? 19 : Number(f.get('tasa_iva')), pvp,
-      solo_tienda: !insumo && f.get('solo_tienda') === 'on'
+      solo_tienda: !insumo && f.get('solo_tienda') === 'on', ...leerTiempos(f)
     };
     if (S.cache.productos.some((p) => p.sku === sku)) throw new Error(`Ya existe un artículo con el código ${sku}.`);
     const { receta, nuevos, costos, yaExistian } = insumo ? { receta: [], nuevos: [], costos: [], yaExistian: [] } : leerReceta(f, fila.id);
@@ -235,6 +235,7 @@
         <label class="campo">Costo unitario (opcional)<input type="text" inputmode="decimal" name="costo" placeholder="Si no lo sabes, déjalo vacío"></label>
         ${insumo ? '<label class="campo">Código (opcional)<input type="text" name="sku" autocomplete="off" placeholder="Se crea solo"></label>' : ''}
       </div>
+      ${bloqueTiempos(null, insumo)}
       ${insumo ? '' : `<label class="campo">Código (opcional)<input type="text" name="sku" autocomplete="off" placeholder="Se crea solo si lo dejas vacío"></label>
       <label class="check"><input type="checkbox" name="solo_tienda"> Solo se vende en la Tienda Restaurante</label>
       ${bloqueReceta({ id: null })}`}
@@ -282,7 +283,7 @@
         // Si ya existe uno con el mismo nombre y medida, se usa ese en vez de duplicarlo.
         let x = [...S.cache.productos.filter((p) => p.tipo === 'insumo'), ...nuevos].find((p) => clave(p) === clave({ nombre, presentacion }));
         if (!x) {
-          x = { id: S.uuid(), sku: skuAuto('insumo', nombre) + (nuevos.length || ''), nombre, presentacion, tipo: 'insumo', linea: 'insumo', tasa_iva: 19, pvp: null, solo_tienda: false };
+          x = { id: S.uuid(), sku: skuAuto('insumo', nombre) + (nuevos.length || ''), nombre, presentacion, tipo: 'insumo', linea: 'insumo', tasa_iva: 19, pvp: null, solo_tienda: false, dias_reposicion: null, colchon_dias: 10 };
           nuevos.push(x);
           if (costo !== null) costos.push(filaCosto(x.id, costo, null));
         } else if (costo !== null) yaExistian.push(x.nombre);
@@ -294,6 +295,20 @@
       if (id && c > 0) out[id] = { cantidad: (out[id]?.cantidad || 0) + c, al_proveedor: f.get('rprov_' + i) !== '0' };
     }
     return { receta: Object.entries(out).map(([insumo_id, v]) => ({ producto_id: productoId, insumo_id, ...v })), nuevos, costos, yaExistian };
+  }
+
+  // Tiempos para el aviso «Qué pedir» del tablero.
+  function bloqueTiempos(p, insumo) {
+    return `<h2 class="h2-sep">Para avisarte cuándo pedir</h2>
+      <div class="dos"><label class="campo">Días que tarda en llegar<input type="text" inputmode="numeric" name="dias_reposicion" autocomplete="off" placeholder="Si no lo sabes, déjalo vacío" value="${p?.dias_reposicion ?? ''}"></label>
+      <label class="campo">Días de colchón<input type="text" inputmode="numeric" name="colchon_dias" autocomplete="off" value="${p?.colchon_dias ?? 10}"></label></div>
+      <p class="ayuda">${insumo ? 'Desde que lo mandas a hacer o lo compras hasta que lo tienes.' : 'Desde que pides la producción hasta que la recibes.'} El colchón es la reserva por si hay demoras o se vende más.</p>`;
+  }
+  function leerTiempos(f) {
+    const { U } = window.App;
+    const dias_reposicion = U.numero(f.get('dias_reposicion'), 'días que tarda'); const colchon_dias = U.numero(f.get('colchon_dias'), 'días de colchón') ?? 0;
+    if (dias_reposicion > 365 || colchon_dias > 180) throw new Error('Revisa los días: máximo 365 de espera y 180 de colchón.');
+    return { dias_reposicion, colchon_dias };
   }
 
   function formEditar(id, c) {
@@ -311,6 +326,7 @@
       <label class="campo">Nota del costo<input type="text" name="nota" value="${U.esc(c?.nota || '')}" autocomplete="off"></label>
       <label class="check"><input type="checkbox" name="verificado"${c?.verificado ? ' checked' : ''}> Costo verificado</label>
       ${insumo ? '' : `<label class="check"><input type="checkbox" name="solo_tienda"${p.solo_tienda ? ' checked' : ''}> Solo se vende en la Tienda Restaurante</label>`}
+      ${bloqueTiempos(p, insumo)}
       ${insumo ? '' : bloqueReceta(p)}
       ${st.historial?.length ? `<details class="historial"><summary>Historial de costos (${st.historial.length})</summary><ul>${st.historial.map((h) => `<li>${U.fecha(h.creado_en, false)} · costo ${pesosCosto(h.costo_unitario)}${h.pvp ? ' · PVP ' + U.pesos(h.pvp) : ''}${h.verificado ? ' · verificado' : ''}${h.nota ? ' · ' + U.esc(h.nota) : ''}</li>`).join('')}</ul></details>` : ''}
       <div class="acciones"><button type="button" class="btn btn-borde" data-accion="cerrar">Cancelar</button><button type="submit" class="btn btn-primario">Guardar</button></div>
