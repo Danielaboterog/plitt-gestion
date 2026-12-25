@@ -170,8 +170,11 @@
         const valor = num('valor', 'valor antes de IVA');
         const fila = { codigo: f.get('codigo').trim(), proveedor: f.get('proveedor').trim(), estado: 'borrador', valor_antes_iva: valor, anticipo: num('anticipo', 'anticipo') ?? (valor ? Math.round(valor / 2) : null), fecha_orden: f.get('fecha') || null, entrega_estimada: f.get('entrega') || null, nota: f.get('nota') || null };
         const items = lineas(f);
+        if (!items.length) throw new Error('Agrega al menos un producto con su cantidad.');
+        const pocos = window.Reposicion.bajoMinimo(items);
+        if (pocos.length && !confirm(`Por debajo del pedido mínimo del proveedor:\n\n${pocos.map((x) => `• ${x.p.nombre} ${x.p.presentacion}: pides ${x.pide}, el mínimo es ${x.p.pedido_minimo}`).join('\n')}\n\n¿Crear la orden de todas formas?`)) return false;
         const faltan = window.Reposicion.faltantes(items);
-        if (faltan.length && !confirm(`Antes de pedir esta producción faltan insumos:\n\n${faltan.map((x) => `• ${x.p.nombre} ${x.p.presentacion}: necesitas ${x.necesita}, hay ${x.hay}${x.p.dias_reposicion ? ` (tarda ${x.p.dias_reposicion} días)` : ''}`).join('\n')}\n\n¿Crear la orden de todas formas?`)) return;
+        if (faltan.length && !confirm(`Antes de pedir esta producción faltan insumos:\n\n${faltan.map((x) => `• ${x.p.nombre} ${x.p.presentacion}: necesitas ${x.necesita}, hay ${x.hay}${x.p.dias_reposicion ? ` (tarda ${x.p.dias_reposicion} días)` : ''}`).join('\n')}\n\n¿Crear la orden de todas formas?`)) return false;
         if (S.demo) { st.lista.unshift({ id: 'op' + Date.now(), ...fila, op_items: items }); }
         else await S.enLinea(async (sb) => {
           const r = await sb.from('ordenes_produccion').insert(fila).select('id').single();
@@ -185,7 +188,7 @@
         const usos = [];
         for (const [k, v] of f.entries()) if (k.startsWith('ins_')) { const q = U.numero(v, U.nombreProd(k.slice(4))) || 0; if (q > 0) usos.push({ insumo_id: k.slice(4), q }); }
         const faltan = usos.filter((u) => u.q > S.stockDe(u.insumo_id, bodega)).map((u) => U.nombreProd(u.insumo_id));
-        if (faltan.length && !confirm(`Según la app no alcanza en ${U.bodega(bodega)}: ${faltan.join(', ')}. ¿Guardar de todas formas?`)) return;
+        if (faltan.length && !confirm(`Según la app no alcanza en ${U.bodega(bodega)}: ${faltan.join(', ')}. ¿Guardar de todas formas?`)) return false;
         await S.enLinea((sb) => sb.from('ordenes_produccion').update({ estado: 'insumos_entregados' }).eq('id', o.id));
         usos.forEach((u) => S.guardarMovimiento({ producto_id: u.insumo_id, bodega_id: bodega, tipo: 'salida', cantidad: -u.q, op_id: o.id, nota: `Entregado a ${o.proveedor.split(' ')[0]} · ${o.codigo}` }));
         S.sync();

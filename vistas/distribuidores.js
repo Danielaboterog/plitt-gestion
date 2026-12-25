@@ -179,7 +179,7 @@
         const [de, a] = entrega ? [casa, consigna] : [consigna, casa];
         const faltan = filas.filter((x) => x.q > S.stockDe(x.id, de)).map((x) => U.nombreProd(x.id));
         if (faltan.length && !entrega) throw new Error(`No puede devolver más de lo que tiene: ${faltan.join(', ')}.`);
-        if (faltan.length && !confirm(`Según la app no alcanza en ${U.bodega(de)}: ${faltan.join(', ')}. ¿Guardar de todas formas?`)) return;
+        if (faltan.length && !confirm(`Según la app no alcanza en ${U.bodega(de)}: ${faltan.join(', ')}. ¿Guardar de todas formas?`)) return false;
         const extra = String(f.get('nota') || '').trim();
         const nota = `${entrega ? `Entrega a ${d.nombre} · salió de` : `Devolución de ${d.nombre} · volvió a`} ${U.bodega(casa)}${extra ? ' · ' + extra : ''}`;
         filas.forEach((x) => { S.guardarMovimiento({ producto_id: x.id, bodega_id: de, tipo: 'traslado_salida', cantidad: -x.q, nota }); S.guardarMovimiento({ producto_id: x.id, bodega_id: a, tipo: 'traslado_entrada', cantidad: x.q, nota }); });

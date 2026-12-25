@@ -145,13 +145,13 @@
         const usos = [];
         for (const [k, v] of f.entries()) if (k.startsWith('ins_')) { const q = U.numero(v, U.nombreProd(k.slice(4))) || 0; if (q > 0) usos.push({ insumo_id: k.slice(4), q }); }
         const faltan = usos.filter((u) => u.q > S.stockDe(u.insumo_id, ui.bodega)).map((u) => U.nombreProd(u.insumo_id));
-        if (faltan.length && !confirm(`Según la app no alcanza: ${faltan.join(', ')}. ¿Guardar de todas formas? (Quizá falta registrar una entrada de insumos.)`)) return;
+        if (faltan.length && !confirm(`Según la app no alcanza: ${faltan.join(', ')}. ¿Guardar de todas formas? (Quizá falta registrar una entrada de insumos.)`)) return false;
         const nombre = U.nombreProd(producto_id);
         S.guardarMovimiento({ ...base, bodega_id: ui.bodega, tipo: 'entrada', cantidad: n, nota: base.nota || 'Empaque propio' });
         usos.forEach((u) => S.guardarMovimiento({ producto_id: u.insumo_id, bodega_id: ui.bodega, tipo: 'salida', cantidad: -u.q, nota: `Empaque de ${n} × ${nombre}` }));
         toast(`Empaque de ${n} guardado${usos.length ? ` · ${usos.length} insumos descontados` : ''}`);
       } else if (st.form.tipo === 'salida') {
-        if (n > S.stockDe(producto_id, ui.bodega) && !confirm('Vas a sacar más de lo que hay en este lugar. ¿Continuar?')) return;
+        if (n > S.stockDe(producto_id, ui.bodega) && !confirm('Vas a sacar más de lo que hay en este lugar. ¿Continuar?')) return false;
         S.guardarMovimiento({ ...base, bodega_id: ui.bodega, tipo: 'salida', cantidad: -n });
         toast(`Salida de ${n} guardada`);
       } else if (st.form.tipo === 'ajuste') {
@@ -162,7 +162,7 @@
       } else {
         const destino = f.get('destino');
         if (!destino) throw new Error('No hay otra bodega a donde trasladar.');
-        if (n > S.stockDe(producto_id, ui.bodega) && !confirm('Vas a trasladar más de lo que hay en esta bodega. ¿Continuar?')) return;
+        if (n > S.stockDe(producto_id, ui.bodega) && !confirm('Vas a trasladar más de lo que hay en esta bodega. ¿Continuar?')) return false;
         const nota = base.nota || `${U.bodega(ui.bodega)} → ${U.bodega(destino)}`;
         S.guardarMovimiento({ producto_id, bodega_id: ui.bodega, tipo: 'traslado_salida', cantidad: -n, nota });
         S.guardarMovimiento({ producto_id, bodega_id: destino, tipo: 'traslado_entrada', cantidad: n, nota });

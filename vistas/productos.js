@@ -129,7 +129,7 @@
       if (!insumo) { cambios.pvp = pvp; cambios.solo_tienda = f.get('solo_tienda') === 'on'; }
       if (!insumo && !pvp) throw new Error('Revisa el PVP.');
       if (costo === null && c) throw new Error('Revisa el costo.');
-      if (!insumo && pvp % 1000 !== 900 && !confirm('La regla de PLITT es que los precios terminen en 900. ¿Guardar de todas formas?')) return;
+      if (!insumo && pvp % 1000 !== 900 && !confirm('La regla de PLITT es que los precios terminen en 900. ¿Guardar de todas formas?')) return false;
       const cambioCosto = costo !== null && (!c || c.costo_unitario !== costo || c.pvp !== pvp || c.verificado !== verificado || (c.nota || null) !== nota);
       const { receta, nuevos, costos, yaExistian } = insumo ? { receta: null, nuevos: [], costos: [], yaExistian: [] } : leerReceta(f, p.id);
       const falta = [];
@@ -173,7 +173,7 @@
     if (!nombre) throw new Error('Escribe el nombre.');
     const pvp = insumo ? null : precio(f.get('pvp'));
     if (!insumo && !pvp) throw new Error('Escribe el precio de venta (PVP).');
-    if (!insumo && pvp % 1000 !== 900 && !confirm('La regla de PLITT es que los precios terminen en 900. ¿Crear de todas formas?')) return;
+    if (!insumo && pvp % 1000 !== 900 && !confirm('La regla de PLITT es que los precios terminen en 900. ¿Crear de todas formas?')) return false;
     if (!insumo && !f.get('tasa_iva')) throw new Error('Elige el IVA del producto.');
     const costo = leerCosto(f.get('costo'));
     const sku = (f.get('sku') || '').trim().toUpperCase() || skuAuto(insumo ? 'insumo' : 'producto', nombre);
@@ -283,7 +283,7 @@
         // Si ya existe uno con el mismo nombre y medida, se usa ese en vez de duplicarlo.
         let x = [...S.cache.productos.filter((p) => p.tipo === 'insumo'), ...nuevos].find((p) => clave(p) === clave({ nombre, presentacion }));
         if (!x) {
-          x = { id: S.uuid(), sku: skuAuto('insumo', nombre) + (nuevos.length || ''), nombre, presentacion, tipo: 'insumo', linea: 'insumo', tasa_iva: 19, pvp: null, solo_tienda: false, dias_reposicion: null, colchon_dias: 10 };
+          x = { id: S.uuid(), sku: skuAuto('insumo', nombre) + (nuevos.length || ''), nombre, presentacion, tipo: 'insumo', linea: 'insumo', tasa_iva: 19, pvp: null, solo_tienda: false, dias_reposicion: null, colchon_dias: 10, pedido_minimo: null };
           nuevos.push(x);
           if (costo !== null) costos.push(filaCosto(x.id, costo, null));
         } else if (costo !== null) yaExistian.push(x.nombre);
@@ -302,13 +302,14 @@
     return `<h2 class="h2-sep">Para avisarte cuándo pedir</h2>
       <div class="dos"><label class="campo">Días que tarda en llegar<input type="text" inputmode="numeric" name="dias_reposicion" autocomplete="off" placeholder="Si no lo sabes, déjalo vacío" value="${p?.dias_reposicion ?? ''}"></label>
       <label class="campo">Días de colchón<input type="text" inputmode="numeric" name="colchon_dias" autocomplete="off" value="${p?.colchon_dias ?? 10}"></label></div>
+      ${insumo ? '' : `<label class="campo">Pedido mínimo al proveedor, en unidades<input type="text" inputmode="numeric" name="pedido_minimo" autocomplete="off" placeholder="Si no lo sabes, déjalo vacío" value="${p?.pedido_minimo ?? ''}"></label>`}
       <p class="ayuda">${insumo ? 'Desde que lo mandas a hacer o lo compras hasta que lo tienes.' : 'Desde que pides la producción hasta que la recibes.'} El colchón es la reserva por si hay demoras o se vende más.</p>`;
   }
   function leerTiempos(f) {
     const { U } = window.App;
     const dias_reposicion = U.numero(f.get('dias_reposicion'), 'días que tarda'); const colchon_dias = U.numero(f.get('colchon_dias'), 'días de colchón') ?? 0;
     if (dias_reposicion > 365 || colchon_dias > 180) throw new Error('Revisa los días: máximo 365 de espera y 180 de colchón.');
-    return { dias_reposicion, colchon_dias };
+    return { dias_reposicion, colchon_dias, pedido_minimo: U.numero(f.get('pedido_minimo'), 'pedido mínimo') || null };
   }
 
   function formEditar(id, c) {
