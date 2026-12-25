@@ -10,6 +10,7 @@
     ['INS-ENV-MIE', 'Envase miel', '500 g', null, 1800], ['INS-ETQ-MIE-F', 'Etiqueta miel frontal', '500 g', null, 300],
     ['INS-ETQ-MIE-P', 'Etiqueta miel posterior', '500 g', null, 250], ['INS-TERMO', 'Termoencogible de seguridad', 'unidad', null, 80]
   ].map(([sku, nombre, presentacion, pvp, costo, soloTienda], i) => ({ id: 'p' + i, sku, nombre, presentacion, pvp, costo, tipo: pvp ? 'producto' : 'insumo', solo_tienda: !!soloTienda, linea: sku.startsWith('MIE') || sku.startsWith('CAF') ? 'alimentos' : 'bienestar', tasa_iva: sku.startsWith('MIE') ? 0 : sku.startsWith('CAF') ? 5 : 19 }));
+  productos.forEach((x) => { x.colchon_dias = 10; x.dias_reposicion = x.sku.startsWith('INS-ETQ') ? 14 : /^(RO|BR)-/.test(x.sku) ? 15 : null; });
   const bodegas = [{ id: 'b1', nombre: 'Bodega El Carmelo' }, { id: 'b2', nombre: 'Bodega 155A' }, { id: 'b3', nombre: 'Tienda Restaurante' }];
   const hace = (d) => new Date(Date.now() - d * 3600e3).toISOString();
   const p = (i) => productos[i].id;
@@ -49,6 +50,7 @@
         return { canales, productos: productosR, distribuidores: [{ distribuidor_id: 'd1', ventas: 2, total: 328000 }], cobros: [{ forma_pago: 'pasarela', cuenta_destino: null, total: n(5100000) }, { forma_pago: 'efectivo', cuenta_destino: null, total: n(2800000) }, { forma_pago: 'transferencia', cuenta_destino: 'plitt', total: n(900000) }, { forma_pago: 'transferencia', cuenta_destino: 'martin', total: n(1800000) }] };
       }
       const datos = {
+        ritmo: { dias: 28, productos: [[0, 28], [4, 14], [5, 28], [7, 56]].map(([i, unidades]) => ({ producto_id: p(i), unidades })) },
         ventas, ventasDist: ventas.filter((v) => v.canal === 'distribuidor'),
         cartera: ventas.filter((v) => v.forma_pago === 'abonos' && v.estado_pago !== 'rechazado').map((v) => { const ps = v.pagos.filter((x) => x.estado !== 'rechazado'); const abonado = ps.reduce((t, x) => t + x.monto, 0); return { ...v, abonado, por_verificar: ps.filter((x) => x.estado === 'por_verificar').reduce((t, x) => t + x.monto, 0), saldo: v.total - abonado }; }),
         ventasMes: [
