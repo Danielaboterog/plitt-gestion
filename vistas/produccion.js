@@ -172,7 +172,7 @@
         const items = lineas(f);
         if (!items.length) throw new Error('Agrega al menos un producto con su cantidad.');
         const pocos = window.Reposicion.bajoMinimo(items);
-        if (pocos.length && !confirm(`Por debajo del pedido mínimo del proveedor:\n\n${pocos.map((x) => `• ${x.p.nombre} ${x.p.presentacion}: pides ${x.pide}, el mínimo es ${x.p.pedido_minimo}`).join('\n')}\n\n¿Crear la orden de todas formas?`)) return false;
+        if (pocos.length && !confirm(`Por debajo del pedido mínimo del proveedor:\n\n${pocos.map((x) => `• ${x}`).join('\n')}\n\n¿Crear la orden de todas formas?`)) return false;
         const faltan = window.Reposicion.faltantes(items);
         if (faltan.length && !confirm(`Antes de pedir esta producción faltan insumos:\n\n${faltan.map((x) => `• ${x.p.nombre} ${x.p.presentacion}: necesitas ${x.necesita}, hay ${x.hay}${x.p.dias_reposicion ? ` (tarda ${x.p.dias_reposicion} días)` : ''}`).join('\n')}\n\n¿Crear la orden de todas formas?`)) return false;
         if (S.demo) { st.lista.unshift({ id: 'op' + Date.now(), ...fila, op_items: items }); }

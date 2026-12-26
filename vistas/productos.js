@@ -302,7 +302,7 @@
     return `<h2 class="h2-sep">Para avisarte cuándo pedir</h2>
       <div class="dos"><label class="campo">Días que tarda en llegar<input type="text" inputmode="numeric" name="dias_reposicion" autocomplete="off" placeholder="Si no lo sabes, déjalo vacío" value="${p?.dias_reposicion ?? ''}"></label>
       <label class="campo">Días de colchón<input type="text" inputmode="numeric" name="colchon_dias" autocomplete="off" value="${p?.colchon_dias ?? 10}"></label></div>
-      ${insumo ? '' : `<label class="campo">Pedido mínimo al proveedor, en unidades<input type="text" inputmode="numeric" name="pedido_minimo" autocomplete="off" placeholder="Si no lo sabes, déjalo vacío" value="${p?.pedido_minimo ?? ''}"></label>`}
+      ${insumo ? '' : p?.mezcla ? `<p class="ayuda"><strong>Pedido mínimo: ${(p.mezcla_minimo_g / 1000).toLocaleString('es-CO')} kg de la mezcla</strong>, sumando todos los tamaños de ${window.App.U.esc(p.mezcla)}. Cada unidad cuenta ${p.contenido_g} g.</p>` : `<label class="campo">Pedido mínimo al proveedor, en unidades<input type="text" inputmode="numeric" name="pedido_minimo" autocomplete="off" placeholder="Si no lo sabes, déjalo vacío" value="${p?.pedido_minimo ?? ''}"></label>`}
       <p class="ayuda">${insumo ? 'Desde que lo mandas a hacer o lo compras hasta que lo tienes.' : 'Desde que pides la producción hasta que la recibes.'} El colchón es la reserva por si hay demoras o se vende más.</p>`;
   }
   function leerTiempos(f) {
